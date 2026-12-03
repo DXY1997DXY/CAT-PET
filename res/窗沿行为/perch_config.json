@@ -1,0 +1,41 @@
+{
+  "note": "V0.05 趴窗沿：优先前台窗口，前台不合格时按可见窗口顺序挑选；3 秒放大烟雾，瞬移到窗口可见上沿；角色脚底像素严格贴合窗口上沿，窗口移动/缩放实时跟随，关闭/最小化/全屏/最大化/跨屏或无足够可见空间时安全返回。趴窗沿期间禁止睡觉；点击猫可提起并落下，安全落窗或好感度惩罚由 lift_click 配置。BIGJU_PERCH_* 环境变量可覆盖默认值做测试，默认不生效。",
+  "enable": true,
+  "check_interval_sec": 600,
+  "trigger_probability": 0.35,
+  "perch_duration_min_sec": 30,
+  "perch_duration_max_sec": 60,
+  "smoke_duration_ms": 3000,
+  "fade_duration_ms": 3000,
+  "follow_interval_ms": 100,
+  "smoke": {
+    "particles": 42,
+    "radius_start": 8,
+    "radius_end": 64,
+    "life_ms": 3000,
+    "colors": ["#e6e6e6", "#c9c9c9", "#f7f7f7", "#b0b0b0"]
+  },
+  "strict_top_alignment": true,
+  "require_full_pet_above_window": true,
+  "top_overlap_px": 1,
+  "scan_visible_windows": true,
+  "exclude_classes": ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow"],
+  "exclude_titles": ["", "Program Manager"],
+  "fullscreen": {
+    "exclude": true,
+    "margin_px": 2
+  },
+  "maximized": {
+    "exclude": true,
+    "margin_px": 2
+  },
+  "lift_click": {
+    "enable": true,
+    "lift_height_px": 420,
+    "lift_duration_ms": 450,
+    "drop_duration_ms": 900,
+    "max_drop_height_px": 900,
+    "penalty_fv": 6
+  },
+  "debug": false
+}

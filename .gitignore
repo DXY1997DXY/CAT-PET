@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.lock
+*.log
+*.bak
+Saves/
+dist/
+build/
+data/*.log
+data/*.bak
+data/settings.json
+data/pet_data.json
+data/act_data.json
+data/task_data.json
+data/bigju_mystery_state.json
+data/bigju_scene_props.json

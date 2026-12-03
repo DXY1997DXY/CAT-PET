@@ -1,0 +1,195 @@
+{
+  "猫粮": {
+    "name": "猫粮",
+    "image": "食品/猫粮.png",
+    "effect_HP": 8,
+    "effect_FV": 2,
+    "drop_rate": 0,
+    "fv_lock": 0,
+    "unlock": {"type": "none"},
+    "cost": 20,
+    "description": "起步口粮，吃完继续巡视工位"
+  },
+  "冻干": {
+    "name": "冻干",
+    "image": "食品/冻干.png",
+    "effect_HP": 10,
+    "effect_FV": 3,
+    "drop_rate": 0,
+    "fv_lock": 1,
+    "unlock": {"type": "level", "value": 1},
+    "cost": 35,
+    "description": "咔嚓一声，本喵的KPI暂时归零"
+  },
+  "猫条": {
+    "name": "猫条",
+    "image": "食品/猫条.png",
+    "effect_HP": 12,
+    "effect_FV": 5,
+    "drop_rate": 0,
+    "fv_lock": 1,
+    "unlock": {"type": "feed", "food": "冻干", "value": 3},
+    "cost": 50,
+    "description": "猫界硬通货，一根顶半天班上"
+  },
+  "清水": {
+    "name": "清水",
+    "image": "食品/清水.png",
+    "effect_HP": 4,
+    "effect_FV": 1,
+    "drop_rate": 0,
+    "fv_lock": 2,
+    "unlock": {"type": "fv", "value": 80},
+    "cost": 18,
+    "description": "牛马续命液，猫不爱喝但猫需要"
+  },
+  "酸奶": {
+    "name": "酸奶",
+    "image": "食品/酸奶.png",
+    "effect_HP": 9,
+    "effect_FV": 6,
+    "drop_rate": 0,
+    "fv_lock": 2,
+    "unlock": {"type": "feed", "food": "猫条", "value": 4},
+    "cost": 60,
+    "description": "好吃到流泪的奶盖，本喵的下午茶"
+  },
+  "猫罐头": {
+    "name": "猫罐头",
+    "image": "食品/猫罐头.png",
+    "effect_HP": 14,
+    "effect_FV": 7,
+    "drop_rate": 0,
+    "fv_lock": 3,
+    "unlock": {"type": "level", "value": 3},
+    "cost": 75,
+    "buff": {
+      "effect": "HP_stop",
+      "expiration": 300,
+      "description": "吃饱撑腰，5分钟内饱食度不会下降"
+    },
+    "description": "开罐声是本喵唯一愿意加班的理由"
+  },
+  "鸡胸肉": {
+    "name": "鸡胸肉",
+    "image": "食品/鸡胸肉.png",
+    "effect_HP": 15,
+    "effect_FV": 6,
+    "drop_rate": 0,
+    "fv_lock": 3,
+    "unlock": {"type": "feed", "food": "清水", "value": 4},
+    "cost": 90,
+    "description": "自律猫的幻觉，吃完照样躺"
+  },
+  "虾仁": {
+    "name": "虾仁",
+    "image": "食品/虾仁.png",
+    "effect_HP": 16,
+    "effect_FV": 8,
+    "drop_rate": 0,
+    "fv_lock": 4,
+    "unlock": {"type": "fv", "value": 320},
+    "cost": 105,
+    "description": "剥好的虾仁，铲屎官少有的高光时刻"
+  },
+  "猫薄荷": {
+    "name": "猫薄荷",
+    "image": "食品/猫薄荷.png",
+    "effect_HP": 2,
+    "effect_FV": 14,
+    "drop_rate": 0,
+    "fv_lock": 4,
+    "unlock": {"type": "feed", "food": "虾仁", "value": 3},
+    "cost": 65,
+    "description": "一口上头，快乐KPI直接超标"
+  },
+  "魔鬼地瓜干": {
+    "name": "魔鬼地瓜干",
+    "image": "食品/魔鬼地瓜干.png",
+    "effect_HP": 22,
+    "effect_FV": 12,
+    "drop_rate": 0,
+    "fv_lock": 0,
+    "unlock": {"type": "mystery"},
+    "cost": -1,
+    "buff": {
+      "effect": "coin",
+      "interval": 30,
+      "value": 3,
+      "expiration": 180,
+      "description": "稀有增益"
+    },
+    "description": "稀有赠礼，吃完精神一振",
+    "mystery": true
+  },
+  "空猫碗": {
+    "name": "空猫碗",
+    "image": "物品/空猫碗.png",
+    "effect_HP": 0,
+    "effect_FV": 0,
+    "drop_rate": 0,
+    "fv_lock": 2,
+    "unlock": {"type": "fv", "value": 80},
+    "cost": 120,
+    "type": "collection",
+    "description": "放在地上，可倒入猫粮"
+  },
+  "空猫水碗": {
+    "name": "空猫水碗",
+    "image": "物品/空猫水碗.png",
+    "effect_HP": 0,
+    "effect_FV": 0,
+    "drop_rate": 0,
+    "fv_lock": 2,
+    "unlock": {"type": "fv", "value": 80},
+    "cost": 120,
+    "type": "collection",
+    "description": "放在地上，可倒入清水"
+  },
+  "有猫粮的猫碗": {
+    "name": "有猫粮的猫碗",
+    "image": "场景/有猫粮的猫碗.png",
+    "effect_HP": 0,
+    "effect_FV": 0,
+    "drop_rate": 0,
+    "fv_lock": 0,
+    "unlock": {"type": "none"},
+    "cost": -1,
+    "type": "scene_state",
+    "description": "食碗满状态"
+  },
+  "有水的猫水碗": {
+    "name": "有水的猫水碗",
+    "image": "场景/有水的猫水碗.png",
+    "effect_HP": 0,
+    "effect_FV": 0,
+    "drop_rate": 0,
+    "fv_lock": 0,
+    "unlock": {"type": "none"},
+    "cost": -1,
+    "type": "scene_state",
+    "description": "水碗满状态"
+  },
+  "绿色毯子": {
+    "name": "绿色毯子",
+    "image": "物品/绿色毯子.png",
+    "effect_HP": 0,
+    "effect_FV": 0,
+    "drop_rate": 0,
+    "fv_lock": 3,
+    "unlock": {"type": "level", "value": 3},
+    "cost": 180,
+    "type": "collection",
+    "description": "铺在地上，猫咪会蜷在上面睡"
+  },
+  "coin": {
+    "name": {
+      "zh_CN": "猫币",
+      "en_US": "Cat Coin"
+    },
+    "image": "物品/coin.svg",
+    "type": "coin",
+    "drop_rate": 0,
+    "cost": -1
+  }
+}

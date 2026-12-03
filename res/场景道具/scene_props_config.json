@@ -1,0 +1,46 @@
+{
+  "state_file": "data/bigju_scene_props.json",
+  "slots": {
+    "food_bowl": {
+      "base_item": "空猫碗",
+      "kind": "container",
+      "states": {
+        "empty": "场景道具/空猫碗.png",
+        "full": "场景道具/有猫粮的猫碗.png"
+      },
+      "fillers": {
+        "猫粮": "full"
+      },
+      "pet_act": "feed_2",
+      "size_ratio": 0.46,
+      "offset_x_ratio": -0.78,
+      "offset_y_ratio": 0.03
+    },
+    "water_bowl": {
+      "base_item": "空猫水碗",
+      "kind": "container",
+      "states": {
+        "empty": "场景道具/空猫水碗.png",
+        "full": "场景道具/有水的猫水碗.png"
+      },
+      "fillers": {
+        "清水": "full"
+      },
+      "pet_act": "feed_2",
+      "size_ratio": 0.46,
+      "offset_x_ratio": 0.78,
+      "offset_y_ratio": 0.03
+    },
+    "blanket": {
+      "base_item": "绿色毯子",
+      "kind": "sleep_prop",
+      "states": {
+        "placed": "场景道具/绿色毯子.png"
+      },
+      "pet_act": "sleep_blanket",
+      "size_ratio": 1.12,
+      "offset_x_ratio": 0.0,
+      "offset_y_ratio": 0.06
+    }
+  }
+}

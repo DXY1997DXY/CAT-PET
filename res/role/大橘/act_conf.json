@@ -1,0 +1,109 @@
+{
+ "default": {
+  "images": "stand",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "drag": {
+  "images": "stand",
+  "act_num": 1,
+  "frame_refresh": 0.06
+ },
+ "fall": {
+  "images": "stand",
+  "act_num": 1,
+  "frame_refresh": 0.05
+ },
+ "onfloor": {
+  "images": "lie",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "patpat": {
+  "images": "patpat",
+  "act_num": 0,
+  "frame_refresh": 0.2
+ },
+ "feed_1": {
+  "images": "feed_1",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "feed_2": {
+  "images": "feed_2",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "feed_3": {
+  "images": "feed_3",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "sleep": {
+  "images": "sleep",
+  "act_num": 30,
+  "frame_refresh": 0.041666666666666664
+ },
+ "sleep_nest2": {
+  "images": "sleep_nest2",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "sleep_blanket": {
+  "images": "sleep_blanket",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "left_walk": {
+  "images": "walk_l",
+  "act_num": 8,
+  "frame_refresh": 0.041666666666666664,
+  "need_move": true,
+  "direction": "left",
+  "frame_move": 2
+ },
+ "right_walk": {
+  "images": "walk_r",
+  "act_num": 8,
+  "frame_refresh": 0.041666666666666664,
+  "need_move": true,
+  "direction": "right",
+  "frame_move": 2
+ },
+ "run_left": {
+  "images": "run_l",
+  "act_num": 4,
+  "frame_refresh": 0.03333333333333333,
+  "need_move": true,
+  "direction": "left",
+  "frame_move": 6
+ },
+ "run_right": {
+  "images": "run_r",
+  "act_num": 4,
+  "frame_refresh": 0.03333333333333333,
+  "need_move": true,
+  "direction": "right",
+  "frame_move": 6
+ },
+ "lickbutt": {
+  "images": "butt",
+  "act_num": 10,
+  "frame_refresh": 0.041666666666666664
+ },
+ "lickpaw": {
+  "images": "paw",
+  "act_num": 10,
+  "frame_refresh": 0.041666666666666664
+ },
+ "hat": {
+  "images": "hat",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ },
+ "neck": {
+  "images": "neck",
+  "act_num": 1,
+  "frame_refresh": 0.2
+ }
+}
