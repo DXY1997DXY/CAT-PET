@@ -68,10 +68,10 @@ def bigju_mystery_cost(item_config):
 
 
 # ---------------------------------------------------------------------------
-# 大橘 V0.08 初始状态：新手大礼包
-# 除神秘物品/场景状态/猫币外，所有可购买物品各送一份。
-# 食品赠品永久保留（正常消耗、售卖会减少）；收藏类道具只在首次启动后 2 小时
-# 内保留，到期自动从背包移除，之后恢复原有解锁条件。
+# 大橘 V0.08 初始状态：新手大礼包（待领取）
+# 新存档背包为空，礼包以「待领取」状态记录在 newbie_gift，用户主动领取后
+# 才把物品放进背包。食品赠品永久保留（正常消耗、售卖会减少）；收藏类道具
+# 从领取瞬间起 2 小时内保留，到期自动从背包移除，之后恢复原有解锁条件。
 # ---------------------------------------------------------------------------
 NEWBIE_GIFT_SECONDS = 2 * 60 * 60
 _NEWBIE_CATALOG_CACHE = None
@@ -106,6 +106,53 @@ def bigju_newbie_gift_catalog():
         pass
     _NEWBIE_CATALOG_CACHE = (food, timed)
     return _NEWBIE_CATALOG_CACHE
+
+
+def newbie_gift_claim_path():
+    """更新完成后的领取提示标记：更新器写入，启动检测后弹出领取弹窗并删除。"""
+    return os.path.join(basedir, 'data', 'bigju_newbie_gift_pending.json')
+
+
+def newbie_gift_pending():
+    """是否存在「更新完成后提醒领取礼包」标记。"""
+    try:
+        return os.path.isfile(newbie_gift_claim_path())
+    except Exception:
+        return False
+
+
+def mark_newbie_gift_pending():
+    try:
+        path = newbie_gift_claim_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump({'pending': True}, fh, ensure_ascii=False)
+        return True
+    except Exception:
+        return False
+
+
+def clear_newbie_gift_pending():
+    try:
+        path = newbie_gift_claim_path()
+        if os.path.isfile(path):
+            os.remove(path)
+    except Exception:
+        pass
+
+
+def newbie_gift_claimed(pet_data=None):
+    """礼包是否已领取；兼容 PetData 对象 / newbie_gift 字典 / 旧存档 started_at。"""
+    gift = pet_data
+    if gift is None:
+        return False
+    if not isinstance(gift, dict):
+        gift = getattr(pet_data, 'newbie_gift', None)
+    if not isinstance(gift, dict):
+        return False
+    if gift.get('claimed') is True:
+        return True
+    return bool(gift.get('started_at'))
 
 
 def bigju_gift_active(newbie_gift):
@@ -145,6 +192,8 @@ def bigju_has_gift_unlock(item_config, pet_data=None):
             gift = next((e['newbie_gift'] for e in all_data.values()
                          if isinstance(e, dict) and isinstance(e.get('newbie_gift'), dict)), {})
     gift = gift or {}
+    if not newbie_gift_claimed(pet_data):
+        return False
     if name in (gift.get('food') or []):
         return True
     timed = gift.get('timed') or {}
@@ -938,18 +987,17 @@ class PetData:
         否则 check_save_integrity 会判定存档格式错误）。"""
         now = datetime.now()
         food, timed = bigju_newbie_gift_catalog()
-        gift_items = {}
-        for index, name in enumerate(food + timed):
-            gift_items[name] = [index, 1]
+        # 初始背包为空：礼包必须先领取，领取时才发放物品并开始限时计时。
         return {'HP': -1, 'HP_tier': 3,
                 'FV': 0, 'FV_lvl': 0,
                 'fv_sys_ver': 'v2',
-                'items': gift_items,
+                'items': {},
                 'feed_counts': {},
                 'coins': 0,
                 'days': 1,
                 'last_opened': '%i-%i-%i' % (now.year, now.month, now.day),
-                'newbie_gift': {'started_at': None,
+                'newbie_gift': {'claimed': False,
+                                'started_at': None,
                                 'food': food,
                                 'timed': {name: 1 for name in timed}}}
 
@@ -1042,6 +1090,7 @@ class PetData:
         self.items = data_params['items']
         self.feed_counts = data_params.get('feed_counts', {})
         data_params['feed_counts'] = self.feed_counts
+        self.newbie_gift = data_params.get('newbie_gift', {})
         self.coins = data_params['coins']
         self.days, self.last_opened = self._sumDays(data_params)
         data_params['days'] = self.days
@@ -1081,13 +1130,14 @@ class PetData:
         self.save_data()
     
     def _check_newbie_gift(self, data_params):
-        """补齐新手礼包元数据；限时道具到期后只回收赠送的那一份。"""
+        """补齐新手礼包元数据；未领取时不发放/不计时，领取后限时道具到期回收赠送份。"""
         food, timed_names = bigju_newbie_gift_catalog()
         gift = data_params.get('newbie_gift')
         if not isinstance(gift, dict):
             gift = {}
-        if not gift.get('started_at'):
-            gift['started_at'] = time.time()
+        # 旧存档没有 claimed 字段但有 started_at：视为已领取，保持兼容。
+        if 'claimed' not in gift:
+            gift['claimed'] = bool(gift.get('started_at'))
         if not isinstance(gift.get('food'), list) or not gift['food']:
             gift['food'] = food
         timed = gift.get('timed')
@@ -1098,11 +1148,18 @@ class PetData:
         gift['timed'] = timed
         data_params['newbie_gift'] = gift
 
+        # 待领取状态：不写 started_at、不发放物品，等用户主动领取。
+        if not newbie_gift_claimed(gift):
+            gift['started_at'] = None
+            return data_params
+
         try:
-            started = float(gift['started_at'])
+            started = float(gift['started_at'] or 0)
         except (TypeError, ValueError):
-            started = time.time()
-            gift['started_at'] = started
+            started = 0
+        if not started:
+            gift['started_at'] = time.time()
+            return data_params
         if time.time() - started < NEWBIE_GIFT_SECONDS:
             return data_params
 
@@ -1123,6 +1180,59 @@ class PetData:
         gift['timed'] = {}
         data_params['items'] = items
         return data_params
+
+    def claim_newbie_gift(self):
+        """领取新手大礼包：发放食品与限时道具各一份并从领取瞬间开始计时。
+
+        返回 (ok, message)；重复领取、非当前角色数据异常时给出明确反馈。
+        """
+        if self.frozen_data:
+            return False, '当前存档处于冻结状态，无法领取。'
+        data_params = self.allData_params.get(self.current_pet)
+        if not isinstance(data_params, dict):
+            return False, '没有可用的角色存档。'
+        gift = data_params.get('newbie_gift')
+        if not isinstance(gift, dict):
+            return False, '存档里没有礼包数据。'
+        if newbie_gift_claimed(gift):
+            return False, '新手大礼包已经领取过了。'
+
+        food = list(gift.get('food') or [])
+        timed = gift.get('timed') or {}
+        catalog_food, catalog_timed = bigju_newbie_gift_catalog()
+        if not food:
+            food = catalog_food
+        if not timed:
+            timed = {name: 1 for name in catalog_timed}
+
+        items = data_params.get('items') or {}
+        used = set()
+        for entry in items.values():
+            if isinstance(entry, (list, tuple)) and entry:
+                used.add(int(entry[0]))
+            elif isinstance(entry, int):
+                used.add(0)
+        next_index = 0
+        for name in food + list(timed.keys()):
+            if name in items:
+                continue
+            while next_index in used:
+                next_index += 1
+            items[name] = (next_index, 1)
+            used.add(next_index)
+            next_index += 1
+
+        gift['claimed'] = True
+        gift['started_at'] = time.time()
+        gift['food'] = food
+        gift['timed'] = timed
+        data_params['items'] = items
+        data_params['newbie_gift'] = gift
+        self.items = items
+        self.newbie_gift = gift
+        self.save_data()
+        clear_newbie_gift_pending()
+        return True, '新手大礼包已放入背包，限时道具从现在起 2 小时内有效。'
 
     def check_newbie_gift_expiry(self):
         """运行中由定时器调用；背包发生回收时返回 True，供界面刷新。"""
@@ -1246,6 +1356,7 @@ class PetData:
         self.items = data_params['items']
         self.feed_counts = data_params.get('feed_counts', {})
         data_params['feed_counts'] = self.feed_counts
+        self.newbie_gift = data_params.get('newbie_gift', {})
         self.coins = data_params['coins']
         self.days, self.last_opened = self._sumDays(data_params)
         data_params['days'] = self.days

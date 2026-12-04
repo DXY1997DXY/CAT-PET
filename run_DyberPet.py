@@ -97,10 +97,35 @@ class DyberPetApp(QApplication):
         self._update_manager = update_manager
         QTimer.singleShot(3000, self._auto_check_update)
 
+        # 更新完成后自动弹出新手大礼包领取窗（仅弹一次）。
+        QTimer.singleShot(1200, self._auto_show_newbie_gift)
+
     def _auto_check_update(self):
         """启动后的自动“检查”动作；不会下载、不会覆盖、不会上传。"""
         try:
             self._update_manager.check_update(parent=self.p, manual=False, notify=True)
+        except Exception:
+            pass
+
+    def _auto_show_newbie_gift(self):
+        """更新重启后若仍有领取标记，弹出一次礼包领取窗。"""
+        try:
+            from DyberPet.conf import newbie_gift_pending, newbie_gift_claimed, clear_newbie_gift_pending
+            if not newbie_gift_pending() or newbie_gift_claimed(settings.pet_data):
+                return
+            from DyberPet.newbie_gift_ui import show_newbie_gift_dialog
+            dialog = show_newbie_gift_dialog(self.board)
+            dialog.claimed.connect(self._on_newbie_gift_claimed)
+        except Exception:
+            pass
+
+    def _on_newbie_gift_claimed(self, ok, message):
+        """领取后刷新背包与商店，让新发放的物品马上可见。"""
+        if not ok:
+            return
+        try:
+            self.board.backpackInterface.refresh_bag()
+            self.board.shopInterface.refresh_shop()
         except Exception:
             pass
 
