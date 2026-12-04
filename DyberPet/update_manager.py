@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 
@@ -67,6 +68,8 @@ PENDING_MARKER = 'pending_update.json'
 UPDATE_STAGE = '_update_stage'
 UPDATE_DOWNLOAD = '_update_download'
 HELPER_SCRIPT = 'apply_update.ps1'
+# 待更新标记最长保留 30 分钟；超时视为辅助脚本失败并自动清理，避免启动死锁。
+PENDING_MAX_AGE = 30 * 60
 
 # 这些路径永远不允许被更新包覆盖（个人数据与存档）。
 PROTECTED_PREFIXES = (
@@ -76,6 +79,7 @@ PROTECTED_PREFIXES = (
     'data/act_data.json',
     'data/settings.json',
     'data/bigju.log',
+    'data/update_error.log',
     'data/bigju_mystery_state.json',
     'data/bigju_scene_props.json',
     'data/outfit.log',
@@ -201,62 +205,158 @@ def pending_marker_path():
 
 
 def has_pending_update():
-    """启动时检查是否有待应用的更新。"""
+    """启动时检查是否有待应用的更新；过期标记自动清理，避免反复拦截启动。"""
     marker = pending_marker_path()
     try:
         if not os.path.isfile(marker):
             return False
         with open(marker, 'r', encoding='utf-8') as fh:
             info = json.load(fh)
-        return bool(info.get('stage')) and os.path.isdir(info['stage'])
+        stage = info.get('stage')
+        if not stage or not os.path.isdir(stage):
+            return False
+        created = info.get('created_ts') or 0
+        if created:
+            try:
+                stale = (time.time() - float(created)) > PENDING_MAX_AGE
+            except (TypeError, ValueError):
+                stale = False
+            if stale:
+                shutil.rmtree(stage, ignore_errors=True)
+                try:
+                    os.remove(marker)
+                except OSError:
+                    pass
+                return False
+        return True
     except Exception:
         return False
 
 
 def _write_helper_script(marker_info, pid=None):
-    """生成 PowerShell 辅助脚本：等本进程退出 → 备份旧文件 → 覆盖 → 自动重启。"""
+    """生成 PowerShell 辅助脚本：等待所有实例退出 → 备份 → 重试覆盖 → 清理标记 → 自动重启。
+
+    旧版只等触发更新的 PID；若同目录还有残留实例占用 exe，Copy-Item 会失败，
+    而脚本因 $ErrorActionPreference='Stop' 直接在清理标记前终止，导致下次启动
+    被 pending_update.json 反复拦截。这里改为：
+    - 等待并强制结束同安装目录下仍占用 exe 的进程；
+    - 每个文件复制失败后重试，失败只记录不中止；
+    - 用 finally 保证标记与暂存目录一定被清理；
+    - 即使部分替换失败也尝试启动程序，避免用户彻底打不开。
+    """
     root = app_root()
     exe = os.path.join(root, '大橘.exe')
     script = os.path.join(root, HELPER_SCRIPT)
+    log = os.path.join(root, 'data', 'update_error.log')
     pid = os.getpid() if pid is None else pid
     content = """$ErrorActionPreference = 'Stop'
 $appPid = {pid}
-while (Get-Process -Id $appPid -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 400 }}
 $root = '{root}'
 $stage = '{stage}'
 $exe = '{exe}'
 $marker = '{marker}'
-$backup = Join-Path $root ('_update_backup\\' + (Get-Date -Format yyyyMMdd-HHmmss))
-New-Item -ItemType Directory -Force -Path $backup | Out-Null
-Get-ChildItem -LiteralPath $stage -Force | ForEach-Object {{
-    $dest = Join-Path $root $_.Name
-    if (Test-Path -LiteralPath $dest) {{
-        $old = Join-Path $backup $_.Name
-        New-Item -ItemType Directory -Force -Path (Split-Path $old) | Out-Null
-        if ($_.PSIsContainer) {{
-            Get-ChildItem -LiteralPath $dest -Force | ForEach-Object {{
-                Copy-Item -LiteralPath $_.FullName -Destination $old -Recurse -Force
-            }}
-        }} else {{
-            Copy-Item -LiteralPath $dest -Destination $old -Force
-        }}
-    }}
-    if ($_.PSIsContainer) {{
-        if (-not (Test-Path -LiteralPath $dest)) {{
-            New-Item -ItemType Directory -Force -Path $dest | Out-Null
-        }}
-        Get-ChildItem -LiteralPath $_.FullName -Force | ForEach-Object {{
-            Copy-Item -LiteralPath $_.FullName -Destination $dest -Recurse -Force
-        }}
-    }} else {{
-        Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
+$log = '{log}'
+
+function Write-UpdateLog {{
+    param([string]$Message)
+    try {{
+        Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $Message) -Encoding UTF8 -ErrorAction Stop
+    }} catch {{ }}
+}}
+
+function Same-Exe-Count {{
+    try {{
+        return @(Get-CimInstance Win32_Process -Filter "Name='大橘.exe'" | Where-Object {{ $_.ExecutablePath -eq $exe }}).Count
+    }} catch {{
+        return 0
     }}
 }}
-Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
-Start-Process -FilePath $exe -WorkingDirectory $root
+
+function Copy-With-Retry {{
+    param([string]$From, [string]$To, [bool]$Recurse)
+    for ($i = 0; $i -lt 12; $i++) {{
+        try {{
+            if ($Recurse) {{
+                Copy-Item -LiteralPath $From -Destination $To -Recurse -Force -ErrorAction Stop
+            }} else {{
+                Copy-Item -LiteralPath $From -Destination $To -Force -ErrorAction Stop
+            }}
+            return $true
+        }} catch {{
+            Start-Sleep -Milliseconds 500
+        }}
+    }}
+    Write-UpdateLog ('COPY_FAILED ' + $From + ' -> ' + $To)
+    return $false
+}}
+
+$script:failures = @()
+try {{
+    Write-UpdateLog 'APPLY_START'
+    # 等待触发更新的进程退出；同时等待同目录的其它实例释放 exe，最多 20 秒。
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {{
+        if (-not (Get-Process -Id $appPid -ErrorAction SilentlyContinue) -and (Same-Exe-Count) -eq 0) {{
+            break
+        }}
+        Start-Sleep -Milliseconds 400
+    }}
+    # 超时后只结束本安装目录下的残留实例，不影响其他目录的猫。
+    foreach ($proc in @(Get-CimInstance Win32_Process -Filter "Name='大橘.exe'" -ErrorAction SilentlyContinue | Where-Object {{ $_.ExecutablePath -eq $exe }})) {{
+        Write-UpdateLog ('KILL_STUCK ' + $proc.ProcessId)
+        Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+    }}
+    Start-Sleep -Milliseconds 600
+
+    $backup = Join-Path $root ('_update_backup\\' + (Get-Date -Format yyyyMMdd-HHmmss))
+    New-Item -ItemType Directory -Force -Path $backup | Out-Null
+
+    Get-ChildItem -LiteralPath $stage -Force | ForEach-Object {{
+        $dest = Join-Path $root $_.Name
+        if (Test-Path -LiteralPath $dest) {{
+            $old = Join-Path $backup $_.Name
+            New-Item -ItemType Directory -Force -Path (Split-Path $old) | Out-Null
+            if ($_.PSIsContainer) {{
+                Get-ChildItem -LiteralPath $dest -Force | ForEach-Object {{
+                    Copy-With-Retry -From $_.FullName -To $old -Recurse $true | Out-Null
+                }}
+            }} else {{
+                Copy-With-Retry -From $dest -To $old -Recurse $false | Out-Null
+            }}
+        }}
+        if ($_.PSIsContainer) {{
+            if (-not (Test-Path -LiteralPath $dest)) {{
+                New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            }}
+            Get-ChildItem -LiteralPath $_.FullName -Force | ForEach-Object {{
+                if (-not (Copy-With-Retry -From $_.FullName -To $dest -Recurse $true)) {{
+                    $script:failures += $_.FullName
+                }}
+            }}
+        }} else {{
+            if (-not (Copy-With-Retry -From $_.FullName -To $dest -Recurse $false)) {{
+                $script:failures += $_.FullName
+            }}
+        }}
+    }}
+}} catch {{
+    $script:failures += ('FATAL: ' + $_)
+}} finally {{
+    # 无论替换成功与否都清理标记，避免下次启动被“待应用更新”死锁。
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    if ($script:failures.Count -gt 0) {{
+        Write-UpdateLog ('APPLY_FAILED ' + ($script:failures -join ' | '))
+    }} else {{
+        Write-UpdateLog 'APPLY_OK'
+    }}
+    # 即使部分文件替换失败，也尽量把程序拉起来，至少让用户能进主界面。
+    if (Test-Path -LiteralPath $exe) {{
+        Start-Process -FilePath $exe -WorkingDirectory $root
+    }}
+}}
 """.format(pid=pid, root=_ps_quote(root), stage=_ps_quote(marker_info['stage']),
-           exe=_ps_quote(exe), marker=_ps_quote(pending_marker_path()))
+           exe=_ps_quote(exe), marker=_ps_quote(pending_marker_path()), log=_ps_quote(log))
     with open(script, 'w', encoding='utf-8-sig') as fh:
         fh.write(content)
     return script
@@ -890,6 +990,7 @@ class UpdateDialog(QDialog):
                     'package': os.path.basename(data),
                     'tag': self._payload.get('tag') or '',
                     'created': data,
+                    'created_ts': time.time(),
                 }, fh, ensure_ascii=False, indent=2)
             # 更新完成后，下次启动自动弹出新手大礼包领取窗（仅提示一次）。
             try:
