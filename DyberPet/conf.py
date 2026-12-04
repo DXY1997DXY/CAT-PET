@@ -58,6 +58,101 @@ def bigju_unlock_rule(item_config):
     return {'type': 'level', 'value': int((item_config or {}).get('fv_lock', 0) or 0)}
 
 
+def bigju_mystery_cost(item_config):
+    """V0.08：神秘物品解锁后的购买价。未配置时返回一个极高的默认价（制造极大难度）。"""
+    val = (item_config or {}).get('mystery_cost', 999999) if isinstance(item_config, dict) else 999999
+    try:
+        return max(1, int(val))
+    except (TypeError, ValueError):
+        return 999999
+
+
+# ---------------------------------------------------------------------------
+# 大橘 V0.08 初始状态：新手大礼包
+# 除神秘物品/场景状态/猫币外，所有可购买物品各送一份。
+# 食品赠品永久保留（正常消耗、售卖会减少）；收藏类道具只在首次启动后 2 小时
+# 内保留，到期自动从背包移除，之后恢复原有解锁条件。
+# ---------------------------------------------------------------------------
+NEWBIE_GIFT_SECONDS = 2 * 60 * 60
+_NEWBIE_CATALOG_CACHE = None
+
+
+def bigju_newbie_gift_catalog():
+    """返回 (食品名列表, 限时道具名列表)；配置读取失败时返回空清单。"""
+    global _NEWBIE_CATALOG_CACHE
+    if _NEWBIE_CATALOG_CACHE is not None:
+        return _NEWBIE_CATALOG_CACHE
+    food, timed = [], []
+    try:
+        path = os.path.join(basedir, 'res/items/Default/items_config.json')
+        with open(path, 'r', encoding='utf-8') as f:
+            cfg = json.load(f)
+        for name, item in cfg.items():
+            if not isinstance(item, dict) or item.get('type') in ('coin', 'scene_state'):
+                continue
+            if item.get('mystery') or bigju_unlock_rule(item).get('type') == 'mystery':
+                continue
+            try:
+                cost = int(item.get('cost', -1) or -1)
+            except (TypeError, ValueError):
+                continue
+            if cost <= 0:
+                continue
+            if item.get('type') == 'collection':
+                timed.append(name)
+            else:
+                food.append(name)
+    except Exception:
+        pass
+    _NEWBIE_CATALOG_CACHE = (food, timed)
+    return _NEWBIE_CATALOG_CACHE
+
+
+def bigju_gift_active(newbie_gift):
+    """限时赠品是否仍在 2 小时有效期内。"""
+    if not isinstance(newbie_gift, dict):
+        return False
+    try:
+        started = float(newbie_gift.get('started_at') or time.time())
+    except (TypeError, ValueError):
+        return True
+    return (time.time() - started) < NEWBIE_GIFT_SECONDS
+
+
+def bigju_has_gift_unlock(item_config, pet_data=None):
+    """背包内新手礼包是否允许绕过解锁条件使用（商店仍走正常解锁）。"""
+    if not pet_data or not isinstance(item_config, dict):
+        return False
+    name = item_config.get('name')
+    owned = getattr(pet_data, 'items', {}) or {}
+    entry = owned.get(name)
+    if isinstance(entry, (list, tuple)) and len(entry) > 1:
+        qty = int(entry[1] or 0)
+    elif isinstance(entry, int):
+        qty = entry
+    else:
+        qty = 0
+    if qty <= 0:
+        return False
+    gift = getattr(pet_data, 'newbie_gift', None)
+    if not isinstance(gift, dict):
+        all_data = getattr(pet_data, 'allData_params', None) or {}
+        pet = getattr(pet_data, 'current_pet', None)
+        entry = all_data.get(pet) if pet else None
+        if isinstance(entry, dict) and isinstance(entry.get('newbie_gift'), dict):
+            gift = entry['newbie_gift']
+        else:
+            gift = next((e['newbie_gift'] for e in all_data.values()
+                         if isinstance(e, dict) and isinstance(e.get('newbie_gift'), dict)), {})
+    gift = gift or {}
+    if name in (gift.get('food') or []):
+        return True
+    timed = gift.get('timed') or {}
+    if name in timed and int(timed.get(name) or 0) > 0 and bigju_gift_active(gift):
+        return True
+    return False
+
+
 def bigju_is_unlocked(item_config, pet_data=None, pet_name=None):
     """统一解锁判定；pet_data 为 None 时只有无门槛物品返回 True。"""
     rule = bigju_unlock_rule(item_config)
@@ -79,7 +174,12 @@ def bigju_is_unlocked(item_config, pet_data=None, pet_name=None):
         if kind == 'level':
             return int(getattr(pet_data, 'fv_lvl', 0) or 0) >= int(rule.get('value', 0))
         if kind == 'fv':
-            return int(getattr(pet_data, 'fv', 0) or 0) >= int(rule.get('value', 0))
+            # v2 每级好感度上限 120、升级后当前进度归零；门槛按累计好感度判定，
+            # 否则「好感度达到 320」这类旧文案在新系统里永远无法达成。
+            fv_now = int(getattr(pet_data, 'fv', 0) or 0)
+            fv_lvl = int(getattr(pet_data, 'fv_lvl', 0) or 0)
+            cumulative = fv_now + sum(LVL_BAR[:min(fv_lvl, len(LVL_BAR))])
+            return cumulative >= int(rule.get('value', 0))
         if kind == 'feed':
             counts = getattr(pet_data, 'feed_counts', None) or {}
             return int(counts.get(rule.get('food'), 0) or 0) >= int(rule.get('value', 0))
@@ -102,7 +202,7 @@ def bigju_unlock_text(item_config):
     if kind == 'feed':
         return '喂 %s %d 次' % (rule.get('food', ''), int(value))
     if kind == 'mystery':
-        return '神秘赠礼（不可购买）'
+        return '先获得一次神秘赠礼，之后可用 %s 猫币高价购买' % f"{bigju_mystery_cost(item_config):,}"
     return '未知条件'
 
 class PetConfig:
@@ -837,14 +937,21 @@ class PetData:
         「从初始状态开始」也要用它，所以收成唯一一份（键与类型必须与 value_type 一致，
         否则 check_save_integrity 会判定存档格式错误）。"""
         now = datetime.now()
+        food, timed = bigju_newbie_gift_catalog()
+        gift_items = {}
+        for index, name in enumerate(food + timed):
+            gift_items[name] = [index, 1]
         return {'HP': -1, 'HP_tier': 3,
                 'FV': 0, 'FV_lvl': 0,
                 'fv_sys_ver': 'v2',
-                'items': {},
+                'items': gift_items,
                 'feed_counts': {},
                 'coins': 0,
                 'days': 1,
-                'last_opened': '%i-%i-%i' % (now.year, now.month, now.day)}
+                'last_opened': '%i-%i-%i' % (now.year, now.month, now.day),
+                'newbie_gift': {'started_at': None,
+                                'food': food,
+                                'timed': {name: 1 for name in timed}}}
 
     def reset_progress(self):
         """把当前角色的进度回到初始状态（新游戏）。
@@ -853,6 +960,7 @@ class PetData:
         背包与任务面板由调用方通过 refresh_pet 重建。"""
         self.allData_params[self.current_pet] = self.initial_pet_data()
         data_params = self.allData_params[self.current_pet]
+        self._check_newbie_gift(data_params)
         self.hp = data_params['HP']
         self.hp_tier = data_params['HP_tier']
         self.fv = data_params['FV']
@@ -923,6 +1031,7 @@ class PetData:
         data_params = allData_params[self.current_pet]
         data_params = self._check_coins(data_params)
         data_params = self._check_items(data_params)
+        data_params = self._check_newbie_gift(data_params)
         data_params = self._migrate_removed_food(data_params)
         data_params = self._check_feed_counts(data_params)
         data_params = self._check_fvsys(data_params)
@@ -944,6 +1053,7 @@ class PetData:
         self.save_data()
         self.value_type = { key: type(data_params[key]) for key in data_params.keys() }
         self.value_type.pop('fv_sys_ver')
+        self.value_type.pop('newbie_gift', None)
 
     def _check_coins(self, data_params):
         if 'coins' not in data_params:
@@ -970,6 +1080,64 @@ class PetData:
         self.allData_params[self.current_pet]['feed_counts'] = counts
         self.save_data()
     
+    def _check_newbie_gift(self, data_params):
+        """补齐新手礼包元数据；限时道具到期后只回收赠送的那一份。"""
+        food, timed_names = bigju_newbie_gift_catalog()
+        gift = data_params.get('newbie_gift')
+        if not isinstance(gift, dict):
+            gift = {}
+        if not gift.get('started_at'):
+            gift['started_at'] = time.time()
+        if not isinstance(gift.get('food'), list) or not gift['food']:
+            gift['food'] = food
+        timed = gift.get('timed')
+        if not isinstance(timed, dict):
+            timed = {}
+        for name in timed_names:
+            timed.setdefault(name, 1)
+        gift['timed'] = timed
+        data_params['newbie_gift'] = gift
+
+        try:
+            started = float(gift['started_at'])
+        except (TypeError, ValueError):
+            started = time.time()
+            gift['started_at'] = started
+        if time.time() - started < NEWBIE_GIFT_SECONDS:
+            return data_params
+
+        items = data_params.get('items') or {}
+        for name, gifted in list(timed.items()):
+            entry = items.get(name)
+            if entry is None:
+                continue
+            if isinstance(entry, (list, tuple)):
+                idx, num = entry[0], int(entry[1] or 0)
+            else:
+                idx, num = 0, int(entry or 0)
+            remain = num - max(0, int(gifted or 0))
+            if remain <= 0:
+                items.pop(name, None)
+            else:
+                items[name] = (idx, remain)
+        gift['timed'] = {}
+        data_params['items'] = items
+        return data_params
+
+    def check_newbie_gift_expiry(self):
+        """运行中由定时器调用；背包发生回收时返回 True，供界面刷新。"""
+        data_params = self.allData_params.get(self.current_pet)
+        if not isinstance(data_params, dict):
+            return False
+        before = json.dumps(data_params.get('items') or {}, sort_keys=True, ensure_ascii=False)
+        self._check_newbie_gift(data_params)
+        after = json.dumps(data_params.get('items') or {}, sort_keys=True, ensure_ascii=False)
+        if before == after:
+            return False
+        self.items = data_params['items']
+        self.save_data()
+        return True
+
     def _check_items(self, data_params):
         new_item_params = {}
         new_idx = 1
@@ -1067,6 +1235,7 @@ class PetData:
         data_params = self.allData_params[self.current_pet]
         data_params = self._check_coins(data_params)
         data_params = self._check_items(data_params)
+        data_params = self._check_newbie_gift(data_params)
         data_params = self._migrate_removed_food(data_params)
         data_params = self._check_feed_counts(data_params)
         data_params = self._check_fvsys(data_params)
@@ -1255,6 +1424,7 @@ class PetData:
 
         data_params = self._check_coins(data_params)
         data_params = self._check_items(data_params)
+        data_params = self._check_newbie_gift(data_params)
         data_params = self._migrate_removed_food(data_params)
         data_params = self._check_feed_counts(data_params)
         data_params = self._check_fvsys(data_params)
@@ -1596,6 +1766,7 @@ class ItemData:
                 'pet_limit': pet_limit,
                 'cost': cost,
                 'mystery': bool(conf_param.get('mystery', False)),
+                'mystery_cost': bigju_mystery_cost(conf_param),
                 'lore': conf_param.get('lore', ''),
                 'description': conf_param.get('description', ''),
                 'modName':modName

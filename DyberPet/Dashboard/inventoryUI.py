@@ -46,6 +46,10 @@ class backpackInterface(ScrollArea):
     acc_withdrawed = Signal(str, name='acc_withdrawed')
     addBuff = Signal(dict, name='addBuff')
     rmBuff = Signal(str, name='rmBuff')
+    # V0.08：金币落盘后广播最新余额，商店页据此实时同步（修复捡币后商店数字不变）
+    coinsChanged = Signal(int, name='coinsChanged')
+    # V0.08：背包右键「售卖」-> 商店统一售卖弹窗（50% 买入价）
+    sellRequested = Signal(str, name='sellRequested')
 
     def __init__(self, sizeHintdb: tuple[int, int], parent=None):
         super().__init__(parent=parent)
@@ -200,6 +204,7 @@ class backpackInterface(ScrollArea):
         self.foodInterface.size_changed.connect(self.stackedWidget.subWidget_sizeChange)
         self.foodInterface.addBuff.connect(self._addBuff)
         self.foodInterface.rmBuff.connect(self.rmBuff)
+        self.foodInterface.sell_requested.connect(self._sell_requested)
 
         self.confirmClicked.connect(self.clctInterface._confirmClicked)
         self.acc_withdrawed.connect(self.clctInterface.acc_withdrawed)
@@ -211,6 +216,7 @@ class backpackInterface(ScrollArea):
         self.clctInterface.size_changed.connect(self.stackedWidget.subWidget_sizeChange)
         self.clctInterface.addBuff.connect(self._addBuff)
         self.clctInterface.rmBuff.connect(self.rmBuff)
+        self.clctInterface.sell_requested.connect(self._sell_requested)
 
         self.confirmClicked.connect(self.petsInterface._confirmClicked)
         self.acc_withdrawed.connect(self.petsInterface.acc_withdrawed)
@@ -222,6 +228,7 @@ class backpackInterface(ScrollArea):
         self.petsInterface.size_changed.connect(self.stackedWidget.subWidget_sizeChange)
         self.petsInterface.addBuff.connect(self._addBuff)
         self.petsInterface.rmBuff.connect(self.rmBuff)
+        self.petsInterface.sell_requested.connect(self._sell_requested)
         
 
     def _showInstruction(self):
@@ -229,7 +236,8 @@ class backpackInterface(ScrollArea):
         title = self.tr("背包说明")
         content = self.tr("""• 这里存放已获得的物品和猫币，点击物品可以喂食或使用。
 • 第一格放食物时，饱食度低于 60 会自动喂食。
-• 点击食品图标可查看简洁属性；未解锁物品不会显示文字信息。""")
+• 右击物品可选择「使用」或「售卖」，售卖价为买入价的 50%。
+• 点击食品图标可查看简洁属性；未解锁物品右击可查看解锁条件。""")
         self.__showMessageBox(title, content)
         return
 
@@ -275,6 +283,10 @@ class backpackInterface(ScrollArea):
     def _use_item_inven(self, item_name):
         self.use_item_inven.emit(item_name)
 
+    def _sell_requested(self, item_name):
+        """V0.08：背包右键售卖 -> 复用商店的统一售卖弹窗与金币链路。"""
+        self.sellRequested.emit(item_name)
+
     def _item_num_changed(self, item_name):
         self.item_num_changed.emit(item_name)
     
@@ -284,16 +296,21 @@ class backpackInterface(ScrollArea):
     def _addBuff(self, item_name):
         self.addBuff.emit(self.items_data.item_dict[item_name])
     
-    def addCoins(self, value, note=True, anim=True, note_msg=''):
+    def dropRandomCoins(self):
+        """V0.08：摸猫掉币专用入口，避免 addCoins(0) 与 0 元交易混淆。"""
+        value = int(random.gauss(settings.COIN_MU, settings.COIN_SIGMA))
+        if value <= 0:
+            value = 1
+        self.addCoins(value, True, True, self.tr('Randomly dropped'))
 
-        # If random drop triggered by patpat
+    def addCoins(self, value, note=True, anim=True, note_msg=''):
+        # V0.08：0 元交易不再被误判为随机掉落（随机掉币走 dropRandomCoins）
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return
         if value == 0:
-            # Gaussian distribution random sample
-            value = int(random.gauss(settings.COIN_MU, settings.COIN_SIGMA))
-            if value <= 0:
-                return
-            # Default notification text
-            note_msg = self.tr("Randomly dropped")
+            return
 
         # update pet data
         settings.pet_data.change_coin(value)
@@ -304,6 +321,8 @@ class backpackInterface(ScrollArea):
 
         # update Backpack UI
         self.coinWidget._updateCoin(settings.pet_data.coins)
+        # V0.08：写盘后广播，商店页等其它余额显示一起同步
+        self.coinsChanged.emit(settings.pet_data.coins)
         # trigger drop animation
         if value > 0 and anim:
             self._send_coin_anim(value)

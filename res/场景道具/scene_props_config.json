@@ -12,9 +12,10 @@
         "猫粮": "full"
       },
       "pet_act": "feed_2",
-      "size_ratio": 0.46,
+      "size_ratio": 0.184,
       "offset_x_ratio": -0.78,
-      "offset_y_ratio": 0.03
+      "offset_y_ratio": 0.03,
+      "detached": true
     },
     "water_bowl": {
       "base_item": "空猫水碗",
@@ -27,9 +28,10 @@
         "清水": "full"
       },
       "pet_act": "feed_2",
-      "size_ratio": 0.46,
+      "size_ratio": 0.184,
       "offset_x_ratio": 0.78,
-      "offset_y_ratio": 0.03
+      "offset_y_ratio": 0.03,
+      "detached": true
     },
     "blanket": {
       "base_item": "绿色毯子",
@@ -40,7 +42,8 @@
       "pet_act": "sleep_blanket",
       "size_ratio": 1.12,
       "offset_x_ratio": 0.0,
-      "offset_y_ratio": 0.06
+      "offset_y_ratio": 0.06,
+      "detached": true
     }
   }
 }

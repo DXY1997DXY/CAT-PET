@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>大橘桌面宠物 beta-v0.08 更新说明</title>
+<style>
+body{font-family:"Microsoft YaHei",sans-serif;max-width:900px;margin:32px auto;color:#222;line-height:1.8;padding:0 24px}
+h1{color:#e07b2a;border-bottom:3px solid #e07b2a;padding-bottom:10px}
+h2{color:#333;margin-top:32px;border-left:5px solid #e07b2a;padding-left:12px}
+.tag{display:inline-block;background:#fff0e0;color:#c25f10;padding:2px 10px;border-radius:12px;font-size:13px;margin-right:8px}
+ul{padding-left:24px}li{margin:8px 0}
+.fix{background:#f7f9fb;border:1px solid #e3e8ee;border-radius:8px;padding:12px 18px;margin:12px 0}
+code{background:#f2f4f6;padding:1px 6px;border-radius:4px;color:#b23}
+small{color:#888}
+</style>
+</head>
+<body>
+<h1>大橘桌面宠物 · beta-v0.08 更新说明</h1>
+<p>本版本以「初始状态」发布：发布包不含任何个人存档与测试数据，首次启动即为全新进度。保留 V0.07 的趴窗沿、更新提示等能力，修复商店金币不同步、未解锁物品无反馈、神秘物品购买门槛，并新增开局新手大礼包。猫碗缩小、场景道具独立贴底拖动、背包右键「使用 / 售卖」与 50% 售价一并保留。</p>
+
+<h2>一、修复：捡到的金币不同步到商店</h2>
+<div class="fix">
+<p><span class="tag">根因</span>摸猫掉落的金币写入 <code>data/pet_data.json</code> 后只刷新了背包页余额，商店页既没订阅变动、打开时也不重读存档。</p>
+<ul>
+<li>背包页金币落盘后新增 <code>coinsChanged</code> 广播，仪表盘统一订阅并实时同步商店余额。</li>
+<li>商店页每次打开都按存档现读现显，兜住所有不同步场景。</li>
+</ul>
+</div>
+
+<h2>二、新增：未解锁物品点击显示解锁条件</h2>
+<div class="fix">
+<p>点击带剪影的未解锁物品，现在会弹出「尚未解锁」浮层，明确告诉你需要满足什么条件；同时不剧透效果数值与价格。神秘物品卡片点击同样适用。</p>
+</div>
+
+<h2>三、新增：神秘物品解锁后可高价购买</h2>
+<div class="fix">
+<ul>
+<li>神秘物品先通过随机赠礼解锁，解锁后商店底部神秘栏出现「高价购买」按钮。</li>
+<li>售价 <b>99,999 猫币</b>，每次仅能买 1 个；金币不足时提示还差多少。</li>
+</ul>
+</div>
+
+<h2>四、初始状态 + 新手大礼包</h2>
+<div class="fix">
+<ul>
+<li>发布包不含 <code>Saves\</code> 与个人数据；首次启动为 Lv.0 / FV 0 / 金币 0 的全新进度。</li>
+<li>背包初始赠送除神秘物品外<b>每种食品与道具各 1 份</b>：9 种食品 + 3 种收藏道具，共 12 件；赠送期间在背包内不受解锁条件限制，可直接查看与使用。</li>
+<li><b>食品赠品永久保留</b>，但会按正常规则被消耗或售卖，耗尽后不再享有礼包解锁资格。</li>
+<li><b>收藏道具赠送 2 小时</b>：从首次启动程序开始计时，到期后自动回收赠送的那 1 份（自己额外购买的不受影响），之后恢复原有解锁条件，需要正常解锁并购买才能使用。运行中每 60 秒检查一次，下次启动也会补检。</li>
+<li>商店始终按正常解锁规则显示与出售，礼包只影响背包内的赠品使用。</li>
+</ul>
+</div>
+
+<h2>五、猫碗默认缩小为原来的 0.4 倍</h2>
+<div class="fix">
+<p>食碗与水碗的场景尺寸系数由 <code>0.46</code> 调整为 <code>0.184</code>；毯子保持原尺寸。</p>
+</div>
+
+<h2>六、场景道具不再跟随角色，可在屏幕底部单独拖动</h2>
+<div class="fix">
+<ul>
+<li>碗与毯子从角色移动绑定中解除，默认贴在屏幕最下方。</li>
+<li>左键按住可单独水平拖动，垂直方向始终贴底；位置写入 <code>data/bigju_scene_props.json</code>。</li>
+</ul>
+</div>
+
+<h2>七、背包物品右击：使用 / 售卖</h2>
+<div class="fix">
+<ul>
+<li>右击背包物品弹出「使用 / 售卖」菜单，复用原有使用与结算链路。</li>
+<li>未解锁物品右击只显示解锁条件；已放置中的物品需先「收回」才能售卖。</li>
+</ul>
+</div>
+
+<h2>八、售卖统一为买入价的 50%，金币三路全同步</h2>
+<div class="fix">
+<ul>
+<li>商店售卖与背包右击售卖统一按买入价的 <b>50%</b> 计价。</li>
+<li>掉落金币拾取、售卖入账、商店消费三条路径全部走同一写盘与广播入口。</li>
+</ul>
+</div>
+
+<h2>验证结果</h2>
+<ul>
+<li>新手礼包逻辑 23/23：12 件赠品、首次启动计时、食品永久、限时道具 2 小时回收、额外购买数量保护、商店解锁不受影响。</li>
+<li>商店逻辑 13/13、商店 GUI 9/9；V0.08 二轮功能 25/25；存档位 100% 通过。</li>
+<li>更新器回归 25/25、鼠标点击 GUI 6/6、替换辅助脚本 4/4，全部通过。</li>
+<li>版本号与更新说明命名均已同步为 beta-v0.08。</li>
+</ul>
+<p><small>版本声明：本版本为「大橘」专属定制，仅限个人自用、不作商业用途；以数据留存形态、以代码延续记忆，寄寓宠物「赛博永生」之愿。<br>升级方式：关闭旧版本桌宠后，解压覆盖到 <code>CAT-PET\</code> 目录并运行「大橘.exe」；更新包会自动保留 <code>Saves\</code> 与个人数据。</small></p>
+</body>
+</html>

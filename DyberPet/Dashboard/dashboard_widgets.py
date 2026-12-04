@@ -39,7 +39,7 @@ from qfluentwidgets import (SegmentedToolWidget, TransparentToolButton, PillPush
                             Flyout, FlyoutView, FlyoutViewBase, FlyoutAnimationType, TitleLabel, ComboBox, ProgressBar)
 
 import DyberPet.settings as settings
-from DyberPet.conf import bigju_is_unlocked, bigju_unlock_text
+from DyberPet.conf import bigju_is_unlocked, bigju_unlock_text, bigju_has_gift_unlock
 from DyberPet.DyberSettings.custom_utils import AvatarImage
 from DyberPet.custom_widgets import RoundBarBase, LevelBadge
 from DyberPet.utils import MaskPhrase, TimeConverter, replace_duplicates_in_list
@@ -91,24 +91,33 @@ def bigju_item_detail(item_config):
     if cost and cost > 0:
         lines.append('价格：%s 猫币' % cost)
     elif item_config.get('mystery'):
-        lines.append('获取：神秘赠礼（随机）')
+        from DyberPet.conf import bigju_mystery_cost
+        lines.append('获取：先获神秘赠礼，解锁后 %s 猫币高价购买' % f"{bigju_mystery_cost(item_config):,}")
     else:
         lines.append('获取：非商店售卖')
     return '\n'.join(lines)
 
 
-def bigju_show_item_detail(anchor, item_config, parent=None):
+def bigju_show_item_detail(anchor, item_config, parent=None, backpack=False):
     """在图标旁弹出属性浮层；点击商店/背包里的食品图案都能看到。
 
-    未解锁食品一律不显示任何文字信息（含属性卡），避免剧透解锁阶梯。
+    V0.08：未解锁物品点击后显示解锁条件（不剧透效果数值、价格等），
+    已解锁物品仍显示完整属性卡。背包中的新手礼包赠品在赠送期间按已解锁处理。
     """
     try:
-        if not bigju_is_unlocked(item_config, settings.pet_data, settings.petname):
-            return
-        content = bigju_item_detail(item_config)
+        locked = not bigju_is_unlocked(item_config, settings.pet_data, settings.petname)
+        if locked and backpack:
+            locked = not bigju_has_gift_unlock(item_config, settings.pet_data)
+        if locked:
+            # 只告诉玩家怎么解锁，不显示效果/数值/价格，避免剧透
+            title = '尚未解锁'
+            content = '解锁条件：%s\n\n名称：???' % bigju_unlock_text(item_config)
+        else:
+            title = ''
+            content = bigju_item_detail(item_config)
         if not content:
             return
-        view = FlyoutView(title='', content=content, isClosable=True)
+        view = FlyoutView(title=title, content=content, isClosable=True)
         Flyout.make(view, anchor, parent or anchor.window(),
                     FlyoutAnimationType.SLIDE_RIGHT, isDeleteOnClose=True)
     except Exception as e:
@@ -845,6 +854,8 @@ class PetItemWidget(QLabel):
     Ii_selected = Signal(int, bool, name="Ii_selected")
     Ii_removed = Signal(int, name="Ii_removed")
     Ii_pressed = Signal(int, bool, name="Ii_pressed")
+    # V0.08：背包物品右键菜单（使用 / 售卖 50%）
+    Ii_context = Signal(int, QPoint, name="Ii_context")
 
     '''Single Item Widget
     
@@ -890,6 +901,9 @@ class PetItemWidget(QLabel):
         self.setFixedSize(self.size_wh,self.size_wh)
         self.setScaledContents(True)
         self.setAlignment(Qt.AlignCenter)
+        # V0.08：右键弹出「使用 / 售卖（50%）」菜单
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._emit_context)
 
         self.font = QFont('Consolas') #'Consolas') #'Segoe UI')
         self.font.setPointSize(9) #self.size_wh/8)
@@ -908,7 +922,8 @@ class PetItemWidget(QLabel):
             #self.image = self.image.scaled(self.size_wh,self.size_wh, mode=Qt.SmoothTransformation)
             self.setPixmap(self.image) #QPixmap.fromImage(self.image))
             # 未解锁食品：不显示任何文字提示（tooltip / 数量角标）
-            self.bigju_locked = not bigju_is_unlocked(item_config, settings.pet_data, settings.petname)
+            self.bigju_locked = (not bigju_is_unlocked(item_config, settings.pet_data, settings.petname)
+                             and not bigju_has_gift_unlock(item_config, settings.pet_data))
             if not self.bigju_locked:
                 self.installEventFilter(ToolTipFilter(self, showDelay=500))
                 self.setToolTip('')
@@ -944,7 +959,7 @@ class PetItemWidget(QLabel):
                 self.Ii_selected.emit(self.cell_index, self.item_inuse)
                 self._setQss(self.item_type)
                 # 大橘专版：点食品图案弹出属性卡（不影响选中/使用流程）
-                bigju_show_item_detail(self, self.item_config)
+                bigju_show_item_detail(self, self.item_config, backpack=True)
             
             self.isPressed = False
             self.Ii_pressed.emit(self.cell_index, self.isPressed)
@@ -955,6 +970,10 @@ class PetItemWidget(QLabel):
         event = QMouseEvent(e.type(), pos, e.button(),
                             e.buttons(), e.modifiers())
         QApplication.sendEvent(self.parent(), event)
+
+    def _emit_context(self, pos: QPoint):
+        """V0.08：把右键请求交给所属 tab 弹菜单。"""
+        self.Ii_context.emit(self.cell_index, pos)
 
 
     def paintEvent(self, event):
@@ -998,7 +1017,8 @@ class PetItemWidget(QLabel):
         self.image = item_config['image']
         #self.image = self.image.scaled(self.size_wh,self.size_wh, mode=Qt.SmoothTransformation)
         self.setPixmap(self.image) #QPixmap.fromImage(self.image))
-        self.bigju_locked = not bigju_is_unlocked(item_config, settings.pet_data, settings.petname)
+        self.bigju_locked = (not bigju_is_unlocked(item_config, settings.pet_data, settings.petname)
+                             and not bigju_has_gift_unlock(item_config, settings.pet_data))
         if not self.bigju_locked:
             self.installEventFilter(ToolTipFilter(self, showDelay=500))
             self.setToolTip('')
@@ -1055,6 +1075,8 @@ class itemTabWidget(QWidget):
     size_changed = Signal(int, int, name='size_changed')
     addBuff = Signal(str, name='addBuff')
     rmBuff = Signal(str, name='rmBuff')
+    # V0.08：背包右键「售卖」请求 -> backpackInterface -> shopInterface._sellItem
+    sell_requested = Signal(str, name='sell_requested')
 
     def __init__(self, items_data, item_types, sizeHintDyber, tab_index, parent=None):
         super().__init__(parent=parent)
@@ -1122,6 +1144,7 @@ class itemTabWidget(QWidget):
         self.cells_dict[index_item].Ii_selected.connect(self.change_selected)
         self.cells_dict[index_item].Ii_removed.connect(self.item_removed)
         self.cells_dict[index_item].Ii_pressed.connect(self.item_pressed)
+        self.cells_dict[index_item].Ii_context.connect(self._show_cell_menu)
         self.cardLayout.addWidget(self.cells_dict[index_item])
         self.adjustSize()
 
@@ -1190,6 +1213,50 @@ class itemTabWidget(QWidget):
         if rm_index == self.selected_cell:
             self.selected_cell = None
         self.changeButton()
+
+    # ---------- V0.08：背包右键「使用 / 售卖」 ----------
+    def _show_cell_menu(self, idx, pos):
+        cell = self.cells_dict.get(idx)
+        if cell is None or cell.item_config is None:
+            return
+        menu = RoundMenu(parent=self)
+
+        if getattr(cell, 'bigju_locked', False):
+            act = Action(self.tr('尚未解锁') + ' · ' + bigju_unlock_text(cell.item_config), parent=menu)
+            act.setEnabled(False)
+            menu.addAction(act)
+            menu.exec(cell.mapToGlobal(pos))
+            return
+
+        in_use = bool(getattr(cell, 'item_inuse', False))
+        act_use = Action(self.tr('收回') if in_use else self.tr('使用'), parent=menu)
+        act_use.triggered.connect(lambda: self._use_cell_by_index(idx))
+        menu.addAction(act_use)
+
+        if in_use:
+            act_tip = Action(self.tr('请先收回后再售卖'), parent=menu)
+            act_tip.setEnabled(False)
+            menu.addAction(act_tip)
+        elif cell.item_num > 0:
+            sell_value = int(cell.item_config.get('cost', 0) * settings.ITEM_DEPRECIATION)
+            act_sell = Action(f"{self.tr('售卖')}（50% · +{sell_value} 猫币）", parent=menu)
+            act_sell.triggered.connect(lambda: self.sell_requested.emit(cell.item_name))
+            menu.addAction(act_sell)
+        menu.exec(cell.mapToGlobal(pos))
+
+    def _use_cell_by_index(self, idx):
+        """右键「使用」复用顶部 Use 按钮的同一条链路，保证扣物品/发动画一致。"""
+        cell = self.cells_dict.get(idx)
+        if cell is None or cell.item_config is None:
+            return
+        for key, other in self.cells_dict.items():
+            if key != idx:
+                other.unselected()
+        cell.selected = True
+        cell._setQss(cell.item_type)
+        self.selected_cell = idx
+        self.changeButton(cell.item_inuse)
+        self._confirmClicked(self.tab_index)
 
     def changeButton(self, item_inuse=False):
         if self.selected_cell is None:
@@ -1820,12 +1887,13 @@ class ShopItemWidget(SimpleCardWidget):
     
 
 class MysteryShopItemWidget(SimpleCardWidget):
-    """商店底部「神秘物品」栏的展示卡。
+    """商店底部「神秘物品」栏的卡片。
 
-    与食品卡不同：未解锁时连名字也不显示，只留剪影和「未解锁 · 神秘赠礼」；
-    获得后才显示名称与数量。全程不显示效果、价格、解锁数值或背景故事，
-    也不提供任何购买/手动触发入口。
+    V0.08：未解锁时保留剪影与「未解锁 · 神秘赠礼」，点击图标显示解锁条件；
+    解锁后显示名称、数量与「高价购买」按钮，可用猫币购买（价格极高，难度极大）。
     """
+    buyClicked = Signal(str, name='buyClicked')
+
     def __init__(self, item_config, parent=None):
         super().__init__(parent)
         self.setBorderRadius(5)
@@ -1833,6 +1901,8 @@ class MysteryShopItemWidget(SimpleCardWidget):
         self.item_config = item_config
         self.item_name = item_config.get('name', '')
         self.image = item_config.get('image')
+        from DyberPet.conf import bigju_mystery_cost
+        self.mystery_cost = bigju_mystery_cost(item_config)
 
         self.vBoxLayout = QVBoxLayout(self)
         self.vBoxLayout.setContentsMargins(15, 5, 15, 5)
@@ -1843,7 +1913,8 @@ class MysteryShopItemWidget(SimpleCardWidget):
         self.imgLabel.setFixedSize(SHOPITEM_WH, SHOPITEM_WH)
         self.imgLabel.setScaledContents(True)
         self.imgLabel.setAlignment(Qt.AlignCenter)
-        self.imgLabel.setCursor(QCursor(Qt.ArrowCursor))
+        self.imgLabel.setCursor(QCursor(Qt.PointingHandCursor))
+        self.imgLabel.mousePressEvent = self._imgClicked
         self.imgLabel.setStyleSheet(
             f"QLabel{{border:2px solid {settings.ITEM_BGC.get('consumable', settings.ITEM_BGC_DEFAULT)};"
             f"border-radius:5px;background-color:{settings.ITEM_BGC.get('consumable', settings.ITEM_BGC_DEFAULT)}}}")
@@ -1862,13 +1933,28 @@ class MysteryShopItemWidget(SimpleCardWidget):
         self.hBox.addWidget(self.imgLabel)
         self.hBox.addStretch(1)
 
+        # V0.08：解锁后的高价购买按钮（未解锁时隐藏）
+        self.buyButton = PushButton(text='%s' % f"{self.mystery_cost:,}",
+                                    icon=settings.items_data.coin['image'])
+        self.buyButton.setFixedWidth(110)
+        self.buyButton.setToolTip('解锁后可用猫币高价购买（难度极大）')
+        self.buyButton.clicked.connect(self._buyClicked)
+
         self.vBoxLayout.addStretch(1)
         self.vBoxLayout.addLayout(self.hBox)
         self.vBoxLayout.addWidget(self.nameLabel)
         self.vBoxLayout.addWidget(self.stateLabel)
+        self.vBoxLayout.addWidget(self.buyButton, Qt.AlignCenter)
         self.vBoxLayout.addStretch(1)
-        self.setFixedSize(SHOPITEM_W, SHOPITEM_H)
+        self.setFixedSize(SHOPITEM_W, SHOPITEM_H + 34)
         self.refresh()
+
+    def _imgClicked(self, e):
+        if getattr(e, 'button', lambda: Qt.LeftButton)() == Qt.LeftButton:
+            bigju_show_item_detail(self.imgLabel, self.item_config, self.window())
+
+    def _buyClicked(self):
+        self.buyClicked.emit(self.item_name)
 
     def refresh(self):
         unlocked = bigju_is_unlocked(self.item_config, settings.pet_data, settings.petname)
@@ -1883,6 +1969,9 @@ class MysteryShopItemWidget(SimpleCardWidget):
         else:
             self.stateLabel.setText('未解锁 · 神秘赠礼')
             self.stateLabel.setProperty('lightColor', QColor("#c23934"))
+        # V0.08：仅解锁后开放高价购买
+        self.buyButton.setVisible(unlocked)
+        self.buyButton.setEnabled(unlocked and settings.pet_data.coins >= self.mystery_cost)
 
 
 class ShopView(QWidget):

@@ -84,6 +84,11 @@ class DyberPetApp(QApplication):
         # Signal Links
         self.__connectSignalToSlot()
 
+        # V0.08 新手礼包：每 60 秒检查限时赠品是否到期（首次启动开始计时）
+        self.gift_timer = QTimer(self)
+        self.gift_timer.timeout.connect(self._check_newbie_gift_expiry)
+        self.gift_timer.start(60000)
+
         # bigju outfit: 启动时穿戴已激活的佩戴物
         self._init_outfits()
 
@@ -96,6 +101,20 @@ class DyberPetApp(QApplication):
         """启动后的自动“检查”动作；不会下载、不会覆盖、不会上传。"""
         try:
             self._update_manager.check_update(parent=self.p, manual=False, notify=True)
+        except Exception:
+            pass
+
+    def _check_newbie_gift_expiry(self):
+        """新手礼包的限时道具到期后自动回收，并刷新背包/商店。"""
+        try:
+            changed = settings.pet_data.check_newbie_gift_expiry()
+        except Exception:
+            changed = False
+        if not changed:
+            return
+        try:
+            self.board.backpackInterface.refresh_bag()
+            self.board.shopInterface.refresh_shop()
         except Exception:
             pass
 
@@ -239,6 +258,9 @@ class DyberPetApp(QApplication):
         self.p.compensate_rewards.connect(self.board.backpackInterface.compensate_rewards)
         self.p.refresh_bag.connect(self.board.backpackInterface.refresh_bag)
         self.p.addCoins.connect(self.board.backpackInterface.addCoins)
+        # V0.08：随机掉币专用入口；背包右键售卖走商店统一结算
+        self.p.randomCoin.connect(self.board.backpackInterface.dropRandomCoins)
+        self.board.backpackInterface.sellRequested.connect(self.board.shopInterface._sellItem)
 
         # Midnight Trigger
         self.date_changed.connect(self.p._mightEventTrigger)

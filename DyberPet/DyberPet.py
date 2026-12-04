@@ -478,6 +478,8 @@ class PetWidget(QWidget):
     compensate_rewards = Signal(name="compensate_rewards")
     refresh_bag = Signal(name="refresh_bag")
     addCoins = Signal(int, name='addCoins')
+    # V0.08：随机掉币专用信号，避免用 0 触发随机导致 0 元交易被误判
+    randomCoin = Signal(name='randomCoin')
     autofeed = Signal(name='autofeed')
 
     stopAllThread = Signal(name='stopAllThread')
@@ -3221,8 +3223,8 @@ class PetWidget(QWidget):
             self.setup_acc.emit(accs, x, y)
 
         elif prob_num_0 < settings.PP_COIN:
-            # Drop random amount of coins
-            self.addCoins.emit(0)
+            # Drop random amount of coins（V0.08：走专用信号，0 元交易不再误触发）
+            self.randomCoin.emit()
 
         elif prob_num_0 > sys_pp_item:
             self.addItem_toInven.emit(1, [])

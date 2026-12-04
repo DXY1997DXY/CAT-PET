@@ -112,6 +112,7 @@
     "fv_lock": 0,
     "unlock": {"type": "mystery"},
     "cost": -1,
+    "mystery_cost": 99999,
     "buff": {
       "effect": "coin",
       "interval": 30,

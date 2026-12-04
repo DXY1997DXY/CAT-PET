@@ -49,7 +49,7 @@ active_accessories = []
 HELP_URL = ""
 PROJECT_URL = ""
 DEVDOC_URL = ""
-VERSION = "beta-v0.07"
+VERSION = "beta-v0.08"
 AUTHOR = ""
 CHARCOLLECT_LINK = ""
 ITEMCOLLECT_LINK = ""
@@ -74,7 +74,8 @@ PP_AUDIO = 0.8
 PP_BUBBLE = 0.15
 
 # Depreciation when sell item to shop
-ITEM_DEPRECIATION = 0.75
+# V0.08：商店/背包售卖统一按买入价的 50% 计价
+ITEM_DEPRECIATION = 0.5
 
 # Coin reward once a task is checked from Task Panel
 SINGLETASK_REWARD = 200

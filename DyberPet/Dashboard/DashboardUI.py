@@ -80,11 +80,24 @@ class DashboardMainWindow(FluentWindow):
         self.backpackInterface.rmBuff.connect(self.statusInterface._rmBuff)
         # 商店的买/卖扣币走背包页同一条入口（含通知与掉落动画开关）
         self.shopInterface.updateCoin.connect(self._shop_coin_changed)
+        # V0.08：任何金币变动（含摸猫掉落）都统一同步商店余额与可购买状态
+        self.backpackInterface.coinsChanged.connect(self._on_coins_changed)
 
     def _shop_coin_changed(self, value, note=True, anim=True):
         self.backpackInterface.addCoins(value, note, anim)
         # shopUI 先发 buyItem 再发 updateCoin，金币落定后才刷商店页的数字
         self.shopInterface.coinWidget._updateCoin(settings.pet_data.coins)
+
+    def _on_coins_changed(self, value):
+        """金币落盘后的统一同步：商店余额数字永远跟随 settings.pet_data.coins。"""
+        try:
+            self.shopInterface.coinWidget._updateCoin(int(value))
+            # 余额变化可能影响「买得起/买不起」，同步刷新卡片
+            self.shopInterface.ShopView._updateAllItemUI()
+            for card in getattr(self.shopInterface, 'mysteryCards', []):
+                card.refresh()
+        except Exception:
+            pass
 
     def show_window(self):
         if self.isVisible():

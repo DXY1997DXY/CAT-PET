@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QWidget, QLabel, QApplication, QHBoxLayout, QVBoxL
 
 from .dashboard_widgets import (BPStackedWidget, coinWidget, ShopView, ShopItemWidget,
                                 MysteryShopItemWidget, filterView, ShopMessageBox)
-from DyberPet.conf import bigju_unlock_rule, bigju_is_unlocked
+from DyberPet.conf import bigju_unlock_rule, bigju_is_unlocked, bigju_mystery_cost
 from DyberPet.utils import get_MODs
 import DyberPet.settings as settings
 import os
@@ -109,6 +109,7 @@ class shopInterface(ScrollArea):
             if bigju_unlock_rule(_cfg).get('type') != 'mystery':
                 continue
             card = MysteryShopItemWidget(_cfg, self.mysteryWidget)
+            card.buyClicked.connect(self._buyMysteryItem)
             self.mysteryCards.append(card)
             self.mysteryCardLayout.addWidget(card)
         self.mysteryCardLayout.addStretch(1)
@@ -233,7 +234,7 @@ class shopInterface(ScrollArea):
 
 Items can be searched by name, or filtered by the types.
 
-You can either buy an item or sell the item you own. When selling, item will be depreciated.
+You can either buy an item or sell the item you own. Selling returns 50% of the buy price (same from the shop and the backpack right-click menu).
 
 Items will be unlocked when the requirements like Favor level have been met.
 
@@ -268,6 +269,14 @@ Please position your cursor over the item image to see details.""")
 
     def _updateItemNum(self, item_name):
         self.ShopView._updateItemNum(item_name)
+
+    def showEvent(self, event):
+        """V0.08：每次切到商店页都按存档现读现显，兜住所有金币不同步场景。"""
+        super().showEvent(event)
+        try:
+            self.refresh_shop()
+        except Exception:
+            pass
 
     def refresh_shop(self):
 
@@ -345,6 +354,33 @@ Please position your cursor over the item image to see details.""")
             self.updateCoin.emit(-cost * self.NumItemInDeal, True, False)
 
         self.NumItemInDeal = 0
+
+    def _buyMysteryItem(self, item_name):
+        """V0.08：神秘物品解锁后的高价购买入口。
+
+        难度极大：价格极高（默认 99,999 猫币）、每次仅能买 1 个、且必须已解锁。
+        """
+        item_conf = self.items_data.item_dict.get(item_name, {})
+        if not bigju_is_unlocked(item_conf, settings.pet_data, settings.petname):
+            self.__showSystemNote('神秘物品尚未解锁', 1)
+            return
+        cost = bigju_mystery_cost(item_conf)
+        if settings.pet_data.coins < cost:
+            short = cost - settings.pet_data.coins
+            self.__showSystemNote(
+                '猫币不足：还差 %s 猫币（售价 %s）' % (f"{short:,}", f"{cost:,}"), 1)
+            return
+        # 神秘物品是唯一收藏，一次只买 1 个
+        w = ShopMessageBox(option='buy', item_name=item_name, maxNum=1, cost=cost, parent=self)
+        w.bill.connect(self._getNum)
+        if not w.exec():
+            return
+        num = max(0, min(1, int(self.NumItemInDeal)))
+        self.NumItemInDeal = 0
+        if num <= 0:
+            return
+        self.buyItem.emit(item_name, num)
+        self.updateCoin.emit(-cost * num, True, False)
 
     def _getNum(self, num):
         self.NumItemInDeal = num
