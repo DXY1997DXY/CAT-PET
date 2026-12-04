@@ -316,6 +316,15 @@ else:
 
 if __name__ == '__main__':
 
+    # 上次已下载好的更新：先让辅助脚本在进程退出后覆盖文件并自动重启。
+    try:
+        from DyberPet import update_manager
+        if update_manager.has_pending_update():
+            update_manager.launch_apply_helper()
+            sys.exit(0)
+    except Exception:
+        pass
+
     # Avoid multiple process
     try:
         me = singleton.SingleInstance()

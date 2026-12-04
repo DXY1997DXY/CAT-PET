@@ -508,6 +508,21 @@ def bigju_enum_top_windows():
     return out
 
 
+def bigju_rect_on_screen_ratio(rect, monitors, min_ratio=0.6):
+    """窗口矩形四个角落在任意显示器内的比例；透明浮层/畸形跨屏窗口会偏低。
+
+    用于排除「dsh-pet 桌宠」这类超出屏幕底部的透明浮层：猫趴在它的
+    「上沿」时视觉上悬在半空，看着像没落到任何真实窗口上。
+    """
+    if not rect or not monitors:
+        return 0.0
+    l, t, r, b = rect
+    corners = ((l, t), (r, t), (l, b), (r, b))
+    inside = sum(1 for x, y in corners
+                 if bigju_find_monitor_index(x, y, monitors) is not None)
+    return inside / 4.0
+
+
 def _bigju_perch_candidate(info, cfg, own, monitors, read_window):
     """对单个窗口做统一过滤；合格时补全 DWM 可见矩形后返回。"""
     if not info:
@@ -525,6 +540,15 @@ def _bigju_perch_candidate(info, cfg, own, monitors, read_window):
     if not rect:
         return None
     if rect[2] - rect[0] < 100 or rect[3] - rect[1] < 80:
+        return None
+    # V0.07：窗口必须基本落在真实屏幕内，排除超出屏底的透明浮层/畸形窗口，
+    # 否则猫会趴在「看不见的上沿」上，视觉上就是悬在半空。
+    on_ratio = cfg.get('min_on_screen_ratio', 0.6)
+    try:
+        on_ratio = float(on_ratio)
+    except Exception:
+        on_ratio = 0.6
+    if on_ratio > 0 and bigju_rect_on_screen_ratio(rect, monitors) < on_ratio:
         return None
     fs = cfg.get('fullscreen') or {}
     if fs.get('exclude', True) and bigju_is_fullscreen(

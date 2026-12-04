@@ -109,6 +109,9 @@ class Animation_worker(QObject):
         self.bigju_lock = threading.Lock()
         # V0.04：趴窗沿期间硬性禁止睡眠（含夜间分支与 idle 过渡）
         self._bigju_no_sleep = False
+        # V0.07 趴窗沿行走锁：期间只允许 walk 态的 left_walk/right_walk，
+        # 状态机不再切 idle/lick/sleep，避免猫在窗口上沿站着不动。
+        self._bigju_walk_lock = False
         # 大橘：到屏幕边回头用的就地换向（不重抽状态、不重置状态时长）
         self.cur_act_name = None
         self._turn_pending = None
@@ -158,6 +161,15 @@ class Animation_worker(QObject):
         return weights
 
     def bigju_enter(self, state_name):
+        # V0.07 防闪烁：同一状态在极短时间内不重复进入（外部 force 调用
+        # 与状态机轮询可能同帧命中，重进会抽新动作、重置播放帧造成闪烁）。
+        # 行走锁期间豁免，保证趴窗沿起步方向立即生效。
+        now = time.time()
+        if (not getattr(self, '_bigju_walk_lock', False)
+                and getattr(self, 'bigju_state', None) == state_name
+                and now - getattr(self, '_bigju_last_enter', 0.0) < 0.4):
+            return
+        self._bigju_last_enter = now
         acts, lo, hi = self.BIGJU_STATES[state_name]
         self.bigju_state = state_name
         # 一个状态只演一个动作；睡眠内部按配置权重抽，其他状态保持等权。
@@ -187,6 +199,61 @@ class Animation_worker(QObject):
             if enabled and self.bigju_state == 'sleep':
                 self.bigju_enter('walk')
                 self.bigju_act_break = True
+
+    # ---------- V0.07 趴窗沿行走锁 ----------
+    def bigju_lock_walk(self, direction='right_walk'):
+        """趴窗沿开始：锁定 walk 态并固定左右走路，期间不抽 idle/lick/sleep。
+
+        只改动画状态机，不碰窗口位置。direction 指定起步方向。
+        """
+        with self.bigju_lock:
+            self._bigju_walk_lock = True
+            self._bigju_no_sleep = True
+            self.bigju_state = 'walk'
+            acts = self.pet_conf.act_dict
+            if direction not in acts:
+                direction = 'right_walk' if 'right_walk' in acts else (
+                    'left_walk' if 'left_walk' in acts else None)
+            if direction:
+                self.bigju_acts = (direction,)
+                self.bigju_index = 0
+                self.bigju_act_break = True
+            # 长时长，避免状态机在停留期内自己重抽；由 unlock 复位。
+            self.bigju_until = time.time() + 24 * 60 * 60
+            self.sig_bigju_state.emit('walk')
+
+    def bigju_unlock_walk(self):
+        """趴窗沿结束：解除行走锁，状态机恢复正常随机。"""
+        with self.bigju_lock:
+            self._bigju_walk_lock = False
+            self.bigju_until = 0.0
+
+    def bigju_perch_walk_turn(self, plus_x):
+        """窗口上沿触边换向：把 left_walk/right_walk 就地换成反方向。
+
+        不重进状态、不重置时长，避免猫在窗口上沿卡住或闪烁。
+        返回换到的动作名，未换成功返回 None。
+        """
+        with self.bigju_lock:
+            if not self._bigju_walk_lock:
+                return None
+            cur = self.bigju_acts[0] if self.bigju_acts else self.cur_act_name
+            if cur == 'left_walk':
+                nxt = 'right_walk'
+            elif cur == 'right_walk':
+                nxt = 'left_walk'
+            else:
+                # 锁了但动作跑偏（理论上不会）：按推挤方向纠回
+                nxt = 'right_walk' if plus_x >= 0 else 'left_walk'
+            if nxt not in self.pet_conf.act_dict:
+                return None
+            if self.bigju_acts and self.bigju_acts[0] == nxt and not self.bigju_act_break:
+                return None
+            self.bigju_acts = (nxt,)
+            self.bigju_index = 0
+            self.bigju_act_break = True
+            self.cur_act_name = nxt
+            return nxt
 
     def _bigju_is_night(self):
         # 夜间只睡觉：NIGHT_START 到次日 DAY_START（23:00-07:00）
@@ -232,6 +299,15 @@ class Animation_worker(QObject):
     def bigju_step(self):
         # 大橘的状态与饱食度无关：睡觉永远可选，不受 HP 分级限制
         with self.bigju_lock:
+            # V0.07 趴窗沿期间：行走锁优先于一切状态切换，保证持续走路。
+            if self._bigju_walk_lock:
+                if self.bigju_state != 'walk':
+                    self.bigju_state = 'walk'
+                if not self.bigju_acts or self.bigju_acts[0] not in ('left_walk', 'right_walk'):
+                    self.bigju_acts = ('right_walk',)
+                    self.bigju_index = 0
+                    self.bigju_act_break = True
+                self.bigju_until = time.time() + 24 * 60 * 60
             if self.bigju_state is None:
                 first = self.FORCE_STATE if self.FORCE_STATE in self.BIGJU_STATES else 'sleep'
                 if self._bigju_no_sleep and first == 'sleep':
@@ -686,6 +762,13 @@ class Interaction_worker(QObject):
             #    print("Not implemented")
             #    self.stop_interact()
             #    return
+
+        # V0.07 防闪烁：mousedrag 是连续交互，鼠标每移动一次都会调用到这里。
+        # 若交互未变就直接返回，避免 interact_altered 反复置真 → empty_interact()
+        # 每帧清空 playid → 拖拽动画反复从头播造成的闪烁。
+        if (interact == 'mousedrag' and self.interact == 'mousedrag'
+                and not self.interact_altered):
+            return
 
         sound_list = []
         if interact == 'animat' and act_name in self.pet_conf.act_name:

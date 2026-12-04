@@ -839,8 +839,12 @@ class PetWidget(QWidget):
             self._chase_active = False
             if hasattr(self, '_chase_timer'):
                 self._chase_timer.stop()
-            self.workers['Animation'].bigju_force_state('walk')
-            self.workers['Animation'].resume()
+            # V0.07 防闪烁：追击专用动作收尾用轻量切换回 walk，不 bigju_enter
+            # 重播整段动画、不重置状态时长（walk 时长被重置会让猫卡在走路态）。
+            anim = self.workers['Animation']
+            if not getattr(anim, '_bigju_walk_lock', False):
+                anim.bigju_chase_act('right_walk' if 'right_walk' in anim.pet_conf.act_dict else 'left_walk')
+            anim.resume()
             self.bigju_log('chase stop')
             # 追击中攒够的神秘点击在此补播；若神秘状态正显示则继续等它结束
             self._flush_pending_mystery()
@@ -1250,20 +1254,33 @@ class PetWidget(QWidget):
             return True
         return False
 
-    def _perch_check(self):
-        """定时抽样：概率命中且无其它状态时触发；拿不到目标就静默跳过。"""
+    def _perch_check(self, force=False):
+        """定时抽样 / 手动触发：无其它状态时触发；拿不到目标就静默跳过。
+
+        force=True 为右键「去窗口上沿」手动入口：跳过概率抽样，但仍保留
+        busy 互斥（追击/神秘/拖拽/面板时不打断用户当前交互）。
+        """
         if getattr(self, '_perch_active', False) or self._perch_busy():
             return
         cfg = self._perch_cfg or {}
-        prob = float(os.environ.get(
-            'BIGJU_PERCH_PROB', cfg.get('trigger_probability', 0.35)))
-        if random.random() > prob:
-            return
+        if not force:
+            prob = float(os.environ.get(
+                'BIGJU_PERCH_PROB', cfg.get('trigger_probability', 0.5)))
+            if random.random() > prob:
+                return
         # V0.04：候选窗口必须先通过严格贴顶坐标校验，避免挑中「上沿太靠顶」
         # 的窗口后在 _perch_start 里才被拒绝，表现为连续多次不触发。
-        target = bigju_pick_perch_target(
-            cfg, validator=lambda t: self._perch_logical_rect(
-                t.get('rect_physical')) is not None)
+        # V0.07：行走区间也要可映射（窗口太窄无法行走时跳过）。
+        def _valid(t):
+            rect = t.get('rect_physical')
+            if self._perch_logical_rect(rect) is None:
+                return False
+            # V0.07：行走区间也要可映射（窗口太窄无法行走时跳过）。
+            # 兼容旧测试桩：桩对象没有该方法时沿用 V0.06 的单校验。
+            bounds_fn = getattr(self, '_perch_walk_bounds', None)
+            return bounds_fn is None or bounds_fn(rect) is not None
+
+        target = bigju_pick_perch_target(cfg, validator=_valid)
         if not target:
             self.bigju_log('perch check: no eligible foreground window')
             return
@@ -1344,6 +1361,55 @@ class PetWidget(QWidget):
                 y = st
         return (x, y)
 
+    def _perch_walk_bounds(self, rect_physical):
+        """V0.07：窗口上沿的「可走区间」(left_x, right_x, foot_y) 逻辑坐标。
+
+        猫脚底贴窗口上沿，左右各留 edge_margin_px；区间太窄（< min_range_px）
+        则判定窗口不适合行走，返回 None 让挑选逻辑换下一个窗口。
+        """
+        if not rect_physical:
+            return None
+        pos = self._perch_logical_rect(rect_physical)
+        if pos is None:
+            return None
+        cfg = (self._perch_cfg or {}).get('walk') or {}
+        if not isinstance(cfg, dict) or not cfg.get('enable', True):
+            return None
+        monitors = bigju_get_monitors_physical()
+        screens = [s.geometry().getRect() for s in QApplication.screens()]
+        l, t, r, b = rect_physical
+        left = bigju_physical_to_logical(l, t, monitors, screens)
+        right = bigju_physical_to_logical(r, t, monitors, screens)
+        if left is None or right is None:
+            return None
+        win_l, win_r = sorted((left[0], right[0]))
+        try:
+            margin = max(0.0, float(cfg.get('edge_margin_px', 6)))
+            min_range = max(0.0, float(cfg.get('min_range_px', 60)))
+        except Exception:
+            margin, min_range = 6.0, 60.0
+        pet_w = float(self.width() or 1)
+        left_x = win_l + margin
+        right_x = win_r - pet_w - margin
+        # V0.07 关键修复：跨屏窗口（如横跨主/副屏的桌宠容器）的物理上沿经
+        # 分屏映射后 left/right 会落到不同 Qt 逻辑屏，区间跨屏会让猫在两个
+        # 坐标系间来回打摆（每 0.5s 换向一次）。这里把区间严格限制在猫落地
+        # 所在的那一个逻辑屏内，宁可走短一点也不跨屏。
+        landing_screen = None
+        for i, (sl, st, sw, sh) in enumerate(screens):
+            if sl <= pos[0] <= sl + sw and st <= pos[1] <= st + sh:
+                landing_screen = (sl, st, sw, sh)
+                break
+        if landing_screen is not None:
+            sl, st, sw, sh = landing_screen
+            left_x = max(left_x, sl + margin)
+            right_x = min(right_x, sl + sw - pet_w - margin)
+        # 脚底 y 用映射结果：落点 y + 猫高 - 底padding ≈ 窗口上沿。
+        foot_y = pos[1] + self.height()
+        if right_x - left_x < min_range:
+            return None
+        return (left_x, right_x, foot_y)
+
     def _perch_effect_ms(self):
         """V0.04：烟雾时长（默认 3000ms），与淡入淡出分开可测。"""
         cfg = self._perch_cfg or {}
@@ -1378,8 +1444,17 @@ class PetWidget(QWidget):
             self._perch_hwnd = target.get('hwnd')
             self._perch_landing = pos
             self._perch_home_screen = self._perch_screen_index(target.get('rect_physical'))
+            # V0.07：记录窗口上沿可走区间，落地后猫在里面左右行走。
+            bounds = self._perch_walk_bounds(target.get('rect_physical'))
+            self._perch_walk_range = (bounds[0], bounds[1]) if bounds else None
+            self._perch_foot_y = bounds[2] if bounds else pos[1] + self.height()
+            self._perch_turn_cd = 0.0
             # V0.04：趴窗沿期间绝不出现睡觉态，进入瞬间就从睡眠切到行走。
             self._perch_set_no_sleep(True)
+            # V0.07：锁定 walk 状态，杜绝 idle/舔爪/睡觉让猫站着不动。
+            worker = (getattr(self, 'workers', None) or {}).get('Animation')
+            if worker is not None and hasattr(worker, 'bigju_lock_walk'):
+                worker.bigju_lock_walk('right_walk')
             # V0.05：地面道具不跟着猫飞到窗口上，趴窗沿期间临时隐藏。
             if getattr(self, 'scene_props', None) is not None:
                 self.scene_props.set_suppressed(True)
@@ -1437,9 +1512,9 @@ class PetWidget(QWidget):
             self._perch_follow_timer.start(max(50, int(interval)))
             cfg = self._perch_cfg or {}
             dmin = float(os.environ.get(
-                'BIGJU_PERCH_DURATION_MIN', cfg.get('perch_duration_min_sec', 30)))
+                'BIGJU_PERCH_DURATION_MIN', cfg.get('perch_duration_min_sec', 45)))
             dmax = float(os.environ.get(
-                'BIGJU_PERCH_DURATION_MAX', cfg.get('perch_duration_max_sec', 60)))
+                'BIGJU_PERCH_DURATION_MAX', cfg.get('perch_duration_max_sec', 90)))
             dur = random.uniform(min(dmin, dmax), max(dmin, dmax))
             self._perch_hide_timer.start(max(1, int(dur * 1000)))
             self.bigju_log('perch landed at %s, stay %.0fs' % (pos, dur))
@@ -1468,6 +1543,10 @@ class PetWidget(QWidget):
             self._perch_hwnd = target.get('hwnd')
             self._perch_landing = pos
             self._perch_home_screen = self._perch_screen_index(target.get('rect_physical'))
+            bounds = self._perch_walk_bounds(target.get('rect_physical'))
+            self._perch_walk_range = (bounds[0], bounds[1]) if bounds else None
+            self._perch_foot_y = bounds[2] if bounds else pos[1] + self.height()
+            self._perch_turn_cd = 0.0
             self.move(pos[0], pos[1])
             if getattr(self, '_perch_smoke', None) is not None:
                 self._perch_smoke.burst(
@@ -1513,12 +1592,6 @@ class PetWidget(QWidget):
             if not self._perch_retarget():
                 self._perch_return()
             return
-        pos = self._perch_logical_rect(rect)
-        if pos is None:
-            self.bigju_log('perch target top has no room -> try retarget')
-            if not self._perch_retarget():
-                self._perch_return()
-            return
         # 目标窗口中心是否跨到别的物理屏；跨屏则中止跟随返回（避免跟着窗口满屏乱跑）
         cur_screen = self._perch_screen_index(rect)
         if (cur_screen is not None
@@ -1528,7 +1601,27 @@ class PetWidget(QWidget):
             if not self._perch_retarget():
                 self._perch_return()
             return
-        self.move(pos[0], pos[1])
+        # V0.07：y 跟随窗口上沿，x 不强制归位——走路帧的 frame_move 自然累积，
+        # 猫在窗口上沿区间内来回行走。只有窗口几何变化时才 move，避免逐帧
+        # move 抢 Z 序重现 V0.06 的闪烁。
+        bounds = self._perch_walk_bounds(rect)
+        if bounds is None:
+            self.bigju_log('perch target top has no room -> try retarget')
+            if not self._perch_retarget():
+                self._perch_return()
+            return
+        left_x, right_x, foot_y = bounds
+        self._perch_walk_range = (left_x, right_x)
+        self._perch_foot_y = foot_y
+        cur = self.pos()
+        new_x = cur.x()
+        # x 只做温和钳制防跑飞；触边换向统一在 _move_customized 的走路帧里做，
+        # 避免两处同时换向造成打摆。
+        new_x = max(left_x, min(new_x, right_x))
+        # y 跟随窗口上沿；x 中间过程交给走路帧推进，这里不覆盖。
+        new_y = int(round(foot_y - self.height()))
+        if new_y != cur.y() or new_x != cur.x():
+            self.move(int(round(new_x)), new_y)
 
     def _perch_same_screen(self, pos):
         """落点是否与原落点同属一个 Qt 逻辑屏。"""
@@ -1581,8 +1674,13 @@ class PetWidget(QWidget):
         self._perch_active = False
         self._perch_hwnd = None
         self._perch_origin = None
+        self._perch_walk_range = None
         # 睡眠禁令只在趴窗沿期间有效，返回后立即恢复夜间作息。
         self._perch_set_no_sleep(False)
+        # V0.07：解除走路锁，状态机恢复正常随机；否则猫会永远左右走。
+        worker = (getattr(self, 'workers', None) or {}).get('Animation')
+        if worker is not None and hasattr(worker, 'bigju_unlock_walk'):
+            worker.bigju_unlock_walk()
         if getattr(self, 'scene_props', None) is not None and not getattr(self, '_mystery_active', False):
             self.scene_props.set_suppressed(False)
         try:
@@ -1638,6 +1736,11 @@ class PetWidget(QWidget):
 
         def _collect(skip_current):
             out = []
+            monitors = bigju_get_monitors_physical()
+            try:
+                min_ratio = float(cfg.get('min_on_screen_ratio', 0.75))
+            except Exception:
+                min_ratio = 0.75
             for hwnd in bigju_enum_top_windows():
                 info = bigju_read_window(hwnd)
                 if not info or not info.get('visible') or info.get('minimized'):
@@ -1649,11 +1752,14 @@ class PetWidget(QWidget):
                 rect = bigju_get_visible_rect(hwnd)
                 if not rect or rect[2] - rect[0] < 100 or rect[3] - rect[1] < 80:
                     continue
+                # V0.07：提起落下同样排除超出屏幕的透明浮层，避免落到半空。
+                if bigju_rect_on_screen_ratio(rect, monitors) < min_ratio:
+                    continue
                 if fs.get('exclude', True) and bigju_is_fullscreen(
-                        rect, None, int(fs.get('margin_px', 2))):
+                        rect, monitors, int(fs.get('margin_px', 2))):
                     continue
                 if mx.get('exclude', True) and bigju_is_maximized(
-                        rect, None, int(mx.get('margin_px', 2))):
+                        rect, monitors, int(mx.get('margin_px', 2))):
                     continue
                 pos = self._perch_logical_rect(rect)
                 if pos is None:
@@ -1661,9 +1767,21 @@ class PetWidget(QWidget):
                 drop_h = int(pos[1] - lift_y)
                 if drop_h < 60:
                     continue
-                out.append((drop_h, hwnd, info.get('title', ''), pos, rect))
-            out.sort(key=lambda item: item[0])
-            return out
+                # V0.07：优先落到「正下方」窗口——猫当前 x 落在该窗口水平范围内
+                # 的排在前面，其次才按落差从小到大。避免提到高处后落到隔壁窗口。
+                screens = [s.geometry().getRect() for s in QApplication.screens()]
+                wl = bigju_physical_to_logical(rect[0], rect[1], monitors, screens)
+                wr = bigju_physical_to_logical(rect[2], rect[1], monitors, screens)
+                cat_x = self.pos().x()
+                if wl and wr:
+                    lo, hi = sorted((wl[0], wr[0]))
+                    aligned = 0 if (lo - 20 <= cat_x <= hi + 20) else 1
+                    center_dist = 0 if aligned == 0 else min(abs(cat_x - lo), abs(cat_x - hi))
+                else:
+                    aligned, center_dist = 1, 100000
+                out.append((aligned, center_dist, drop_h, hwnd, info.get('title', ''), pos, rect))
+            out.sort(key=lambda item: (item[0], item[1], item[2]))
+            return [tuple(x[2:]) for x in out]
 
         # 第一优先：落到「下方另一个窗口」，这样用户能看到真正的位置变化。
         # 回退：若屏幕上只有当前这一个可落窗口，允许落回它（原地弹下），
@@ -2247,6 +2365,13 @@ class PetWidget(QWidget):
         #self.menu.addAction(Action(FIF.POWER_BUTTON, self.tr('Exit'), triggered=self.quit))
 
 
+    def _perch_manual(self):
+        """右键「去窗口上沿」：强制触发一次趴窗沿行走（跳过概率，仍查 busy）。"""
+        try:
+            self._perch_check(force=True)
+        except Exception as exc:
+            self.bigju_log('perch manual error: %s' % exc)
+
     def _check_update_manual(self):
         """右键「检查更新」：只读 GitHub 版本，确认后才打开发布页。"""
         try:
@@ -2409,6 +2534,7 @@ class PetWidget(QWidget):
                    self._pending(self.tr('背包')), triggered=self._show_backpack),
             Action(FIF.SHOPPING_CART, self.tr('商店'), triggered=self._show_shop),
             Action(FIF.CAFE, self.tr('喂食'), triggered=self._popup_feed_menu),
+            Action(FIF.PIN, self.tr('去窗口上沿'), triggered=self._perch_manual),
             Action(FIF.UPDATE, self.tr('检查更新'), triggered=self._check_update_manual),
             Action(QIcon(os.path.join(basedir,'res/icons/SystemPanel.png')), self.tr('System'), triggered=self._show_controlPanel),
         ])
@@ -3499,6 +3625,33 @@ class PetWidget(QWidget):
         pos = self.pos()
         new_x = pos.x() + plus_x
         new_y = pos.y() + plus_y
+
+        # V0.07 趴窗沿专用位移：走路帧只沿窗口上沿区间推进，不经过
+        # limit_in_screen（后者按 current_screen 钳制，跨屏窗口会把落在
+        # 副屏的猫硬拉回主屏，造成 0/-172 来回打摆）。触边换向走专用锁。
+        if getattr(self, '_perch_active', False):
+            wr = getattr(self, '_perch_walk_range', None)
+            if wr is not None:
+                left_x, right_x = wr
+                if new_x < left_x or new_x > right_x:
+                    new_x = max(left_x, min(new_x, right_x))
+                    worker = (getattr(self, 'workers', None) or {}).get('Animation')
+                    now = time.time()
+                    cfg = (((self._perch_cfg or {}).get('walk')) or {})
+                    cd = 0.6
+                    try:
+                        cd = float(cfg.get('turn_cooldown_sec', 0.6))
+                    except Exception:
+                        pass
+                    if (worker is not None and hasattr(worker, 'bigju_perch_walk_turn')
+                            and now - getattr(self, '_perch_turn_cd', 0.0) >= cd):
+                        turned = worker.bigju_perch_walk_turn(plus_x)
+                        if turned:
+                            self._perch_turn_cd = now
+                            self.bigju_log('perch edge turn -> %s at x=%.0f [%.0f,%.0f]' % (
+                                turned, new_x, left_x, right_x))
+            self.move(int(round(new_x)), int(round(new_y)))
+            return
 
         # 正在下落的情况，可以切换屏幕
         if settings.onfloor == 0:

@@ -1,10 +1,10 @@
 {
-  "note": "V0.05 趴窗沿：优先前台窗口，前台不合格时按可见窗口顺序挑选；3 秒放大烟雾，瞬移到窗口可见上沿；角色脚底像素严格贴合窗口上沿，窗口移动/缩放实时跟随，关闭/最小化/全屏/最大化/跨屏或无足够可见空间时安全返回。趴窗沿期间禁止睡觉；点击猫可提起并落下，安全落窗或好感度惩罚由 lift_click 配置。BIGJU_PERCH_* 环境变量可覆盖默认值做测试，默认不生效。",
+  "note": "V0.07 趴窗沿（升级为沿窗口上沿行走）：优先前台窗口，前台不合格时按可见窗口顺序挑选；烟雾瞬移到窗口可见上沿后，猫在窗口上沿区间内左右持续行走，y 跟随窗口、x 自由推进并在窗口左右边界换向；窗口移动/缩放实时跟随，关闭/最小化/全屏/跨屏或无足够可见空间时安全返回。趴窗沿期间锁定走路态、禁止睡觉；点击猫可提起并落下。严格贴顶：窗口上沿必须能容纳整只猫，否则跳过该窗口（贴顶窗口不 clamp 到屏幕顶，避免猫悬在半空）。排除超出屏幕的透明浮层（如 dsh-pet）。触发间隔与概率已调密，另加右键「去窗口上沿」手动入口。BIGJU_PERCH_* 环境变量可覆盖默认值做测试，默认不生效。",
   "enable": true,
-  "check_interval_sec": 600,
-  "trigger_probability": 0.35,
-  "perch_duration_min_sec": 30,
-  "perch_duration_max_sec": 60,
+  "check_interval_sec": 90,
+  "trigger_probability": 0.5,
+  "perch_duration_min_sec": 45,
+  "perch_duration_max_sec": 90,
   "smoke_duration_ms": 3000,
   "fade_duration_ms": 3000,
   "follow_interval_ms": 100,
@@ -18,15 +18,22 @@
   "strict_top_alignment": true,
   "require_full_pet_above_window": true,
   "top_overlap_px": 1,
+  "walk": {
+    "enable": true,
+    "edge_margin_px": 6,
+    "min_range_px": 60,
+    "turn_cooldown_sec": 0.6
+  },
   "scan_visible_windows": true,
-  "exclude_classes": ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow"],
-  "exclude_titles": ["", "Program Manager"],
+  "min_on_screen_ratio": 0.75,
+  "exclude_classes": ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "Cua.AgentCursorOverlay"],
+  "exclude_titles": ["", "Program Manager", "dsh-pet 桌宠（桌面模式）", "Cua.AgentCursorOverlay"],
   "fullscreen": {
     "exclude": true,
     "margin_px": 2
   },
   "maximized": {
-    "exclude": true,
+    "exclude": false,
     "margin_px": 2
   },
   "lift_click": {
