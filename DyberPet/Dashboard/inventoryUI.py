@@ -106,16 +106,8 @@ class backpackInterface(ScrollArea):
 
         self.header2Layout.addWidget(self.pivot, Qt.AlignLeft | Qt.AlignVCenter)
         self.header2Layout.addStretch(1)
-        # V0.08：新手大礼包找回入口（未领取时常驻，领取后隐藏）
-        self.giftButton = PushButton(text=self.tr('领取礼包'), parent=self.header2Widget,
-                                     icon=QIcon(os.path.join(basedir, 'res/icons/gift.svg'))
-                                     if os.path.isfile(os.path.join(basedir, 'res/icons/gift.svg')) else QIcon())
-        self.giftButton.setObjectName('giftClaimEntry')
-        self.giftButton.setFixedWidth(110)
-        self.giftButton.clicked.connect(self._show_gift_dialog)
-        self.header2Layout.addWidget(self.giftButton, Qt.AlignRight | Qt.AlignVCenter)
+        # V0.09：新手礼包改为版本首次独立弹窗领取，不再内嵌背包入口。
         self.header2Layout.addWidget(self.confirmButton, Qt.AlignRight | Qt.AlignVCenter)
-        self._refresh_gift_entry()
 
 
         # add items to pivot
@@ -264,36 +256,8 @@ class backpackInterface(ScrollArea):
             #print('Cancel button is pressed')
             return False
 
-    def _refresh_gift_entry(self):
-        """礼包未领取时显示找回入口，领取后隐藏。"""
-        try:
-            from DyberPet.conf import newbie_gift_claimed
-            claimed = newbie_gift_claimed(settings.pet_data)
-        except Exception:
-            claimed = True
-        if hasattr(self, 'giftButton'):
-            self.giftButton.setVisible(not claimed)
-
-    def _show_gift_dialog(self):
-        try:
-            from DyberPet.newbie_gift_ui import show_newbie_gift_dialog
-            dialog = show_newbie_gift_dialog(self.window())
-            dialog.claimed.connect(self._on_gift_claimed)
-        except Exception:
-            pass
-
-    def _on_gift_claimed(self, ok, message):
-        if ok:
-            self.refresh_bag()
-            self._refresh_gift_entry()
-            try:
-                InfoBar.success('领取成功', message, parent=self.window(), duration=4000)
-            except Exception:
-                pass
-
     def refresh_bag(self):
-        # 礼包领取状态变化时同步找回入口
-        self._refresh_gift_entry()
+        # V0.09：礼包领取只通过首次独立弹窗完成，背包不再内嵌入口。
         # drop rate
         self.calculate_droprate()
         # Update coin number

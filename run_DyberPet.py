@@ -108,13 +108,20 @@ class DyberPetApp(QApplication):
             pass
 
     def _auto_show_newbie_gift(self):
-        """更新重启后若仍有领取标记，弹出一次礼包领取窗。"""
+        """V0.09：下载/更新到本版本后首次运行弹出一次独立礼包窗；领过永久不再弹。
+
+        判定依据是存档的 claimed_version 版本标记，而不是一次性的更新标记文件：
+        全新安装、或从旧版本（含旧逻辑已领过）更新上来的用户都会弹一次；
+        领取后写入版本标记，之后任何版本都不再赠送。
+        """
         try:
-            from DyberPet.conf import newbie_gift_pending, newbie_gift_claimed, clear_newbie_gift_pending
-            if not newbie_gift_pending() or newbie_gift_claimed(settings.pet_data):
+            from DyberPet.conf import newbie_gift_should_offer, clear_newbie_gift_pending
+            if not newbie_gift_should_offer(settings.pet_data):
+                clear_newbie_gift_pending()
                 return
             from DyberPet.newbie_gift_ui import show_newbie_gift_dialog
-            dialog = show_newbie_gift_dialog(self.board)
+            # 以桌宠为定位锚点，弹窗会落在屏幕角落，不覆盖角色。
+            dialog = show_newbie_gift_dialog(self.p)
             dialog.claimed.connect(self._on_newbie_gift_claimed)
         except Exception:
             pass

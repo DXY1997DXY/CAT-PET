@@ -25,7 +25,9 @@ class NewbieGiftDialog(QDialog):
     claimed = Signal(bool, str)
 
     def __init__(self, parent=None):
-        super().__init__(parent)
+        # 独立顶层窗口，避免以桌宠浮层为 parent 导致弹窗盖住角色。
+        super().__init__(None)
+        self._pet_anchor = parent if isinstance(parent, QWidget) else None
         self.setWindowTitle('新手大礼包')
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -194,5 +196,10 @@ def show_newbie_gift_dialog(parent=None):
         return _ACTIVE_GIFT_DIALOG
     dialog = NewbieGiftDialog(parent)
     _ACTIVE_GIFT_DIALOG = dialog
+    try:
+        from DyberPet.update_manager import place_window_away_from_pet
+        place_window_away_from_pet(dialog, dialog._pet_anchor)
+    except Exception:
+        pass
     dialog.show()
     return dialog

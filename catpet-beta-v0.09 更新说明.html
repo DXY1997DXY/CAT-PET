@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>大橘桌面宠物 beta-v0.09 更新说明</title>
+<style>
+body{font-family:"Microsoft YaHei",sans-serif;max-width:900px;margin:32px auto;color:#222;line-height:1.8;padding:0 24px}
+h1{color:#e07b2a;border-bottom:3px solid #e07b2a;padding-bottom:10px}
+h2{color:#333;margin-top:32px;border-left:5px solid #e07b2a;padding-left:12px}
+.tag{display:inline-block;background:#fff0e0;color:#c25f10;padding:2px 10px;border-radius:12px;font-size:13px;margin-right:8px}
+ul{padding-left:24px}li{margin:8px 0}
+.fix{background:#f7f9fb;border:1px solid #e3e8ee;border-radius:8px;padding:12px 18px;margin:12px 0}
+code{background:#f2f4f6;padding:1px 6px;border-radius:4px;color:#b23}
+small{color:#888}
+</style>
+</head>
+<body>
+<h1>大橘桌面宠物 · beta-v0.09 更新说明</h1>
+<p>本版本修复了「检查更新弹窗挡住角色」的问题，并把新手大礼包改为<b>版本限定的独立领取弹窗</b>：下载或更新到本版本后首次运行弹出一次，领取后永久不再赠送。V0.08 的商店金币同步、背包右键使用/售卖、猫碗缩小、场景道具独立拖动等能力全部保留。</p>
+
+<h2>一、修复：检查更新弹窗覆盖角色</h2>
+<div class="fix">
+<p><span class="tag">问题</span>右键「检查更新」后，「已是最新版本」等提示框会以桌宠窗口为父窗口弹出，正好盖在角色身上。</p>
+<ul>
+<li>所有更新提示与下载弹窗改为<b>独立顶层窗口</b>，不再挂在桌宠浮层上。</li>
+<li>弹窗会自动落到屏幕四角中<b>远离桌宠当前位置</b>的一角，不遮挡角色；桌宠移动后下次弹出会重新计算。</li>
+</ul>
+</div>
+
+<h2>二、新手大礼包改为版本限定的独立弹窗</h2>
+<div class="fix">
+<ul>
+<li>礼包<b>不再是背包内嵌入口</b>，改为单独弹出的领取界面，完整展示 9 种食品、3 种收藏道具与限时规则。</li>
+<li><b>下载或更新到 V0.09 后首次运行</b>弹出一次：全新安装、以及从旧版本（含旧逻辑已领过礼包）更新上来的用户都会看到。</li>
+<li><b>本版本只领取一次</b>：点「领取礼包」后物品立即进背包，同时写入版本标记；之后重启或升级到任何后续版本都不会再弹出、再赠送。</li>
+<li>食品赠品永久保留（正常消耗或售卖会减少）；收藏道具从<b>领取瞬间</b>起 2 小时内有效，到期自动回收赠送的那 1 份，自己额外购买的不受影响。</li>
+<li>赠送期间背包内不受解锁条件限制；商店始终按正常规则显示与出售。</li>
+</ul>
+</div>
+
+<h2>三、保留：V0.08 的全部改进</h2>
+<div class="fix">
+<ul>
+<li>商店金币实时同步；未解锁物品点击显示解锁条件；神秘物品解锁后可高价购买（99,999 猫币）。</li>
+<li>猫碗缩小为原来的 0.4 倍；场景道具贴底独立拖动，不再跟随角色。</li>
+<li>背包右键「使用 / 售卖」，售价为买入价的 50%。</li>
+<li>更新下载支持真实进度条、暂停/继续（断点续传）、停止、重试与立即重启；<code>Saves\</code> 与个人数据始终不覆盖。</li>
+</ul>
+</div>
+
+<p><small>发布包不含任何个人存档与测试数据，首次启动为全新进度。解压后运行目录 <code>CAT-PET</code> 中的 <code>大橘.exe</code>。</small></p>
+</body>
+</html>

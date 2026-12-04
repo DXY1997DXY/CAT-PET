@@ -28,6 +28,9 @@ from PySide6.QtWidgets import (QApplication, QWidget, QDialog, QLabel,
 
 import DyberPet.settings as settings
 
+# 模块级导入便于测试桩替换；_show_message 用它显示「已是最新版本」等反馈。
+from qfluentwidgets import MessageDialog
+
 
 def normalize_version(value):
     """把 beta-v0.06 / v0.06 / 0.06 统一成 (0, 6) 便于比较。"""
@@ -470,12 +473,66 @@ def _widget_parent(parent):
     return parent if isinstance(parent, QWidget) else None
 
 
+def place_window_away_from_pet(widget, pet=None, margin=24):
+    """把弹窗放到屏幕区域中远离桌宠的一角，避免覆盖角色。
+
+    桌宠是透明置顶浮层，若以它为 parent 或居中被弹窗盖住会影响观感。
+    这里选择屏幕四角中与桌宠矩形不相交（或距离最远）的一角作为弹窗落点。
+    """
+    try:
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        geo = screen.availableGeometry()
+        w, h = widget.width(), widget.height()
+        w = max(w, 200)
+        h = max(h, 140)
+        corners = [
+            (geo.right() - w - margin, geo.top() + margin),      # 右上
+            (geo.left() + margin, geo.top() + margin),            # 左上
+            (geo.right() - w - margin, geo.bottom() - h - margin),  # 右下
+            (geo.left() + margin, geo.bottom() - h - margin),      # 左下
+        ]
+        pet_rect = None
+        if pet is not None and isinstance(pet, QWidget):
+            try:
+                pet_rect = pet.frameGeometry()
+            except Exception:
+                pet_rect = None
+
+        def score(x, y):
+            rect = None
+            try:
+                from PySide6.QtCore import QRect
+                rect = QRect(x, y, w, h)
+            except Exception:
+                pass
+            if pet_rect is None or rect is None:
+                return 0
+            if not rect.intersects(pet_rect):
+                return 10000
+            # 相交时按中心距离打分，越远越好
+            dx = (x + w / 2.0) - (pet_rect.x() + pet_rect.width() / 2.0)
+            dy = (y + h / 2.0) - (pet_rect.y() + pet_rect.height() / 2.0)
+            return -(dx * dx + dy * dy)
+
+        x, y = max(corners, key=lambda p: score(p[0], p[1]))
+        widget.move(int(x), int(y))
+    except Exception:
+        pass
+
+
 def _show_message(parent, title, content):
-    """手动检查「已是最新版本」等简单反馈仍用一行确定对话框。"""
-    from qfluentwidgets import MessageDialog
-    dialog = MessageDialog(title, content, _widget_parent(parent))
+    """手动检查「已是最新版本」等简单反馈：无模态对话框，放到角落避免遮住角色。"""
+    dialog = MessageDialog(title, content, None)
     dialog.yesButton.setText('知道了')
     dialog.cancelButton.hide()
+    try:
+        dialog.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        place_window_away_from_pet(dialog, parent if isinstance(parent, QWidget) else None)
+    except (AttributeError, TypeError):
+        # 测试桩里的假对话框没有这些 Qt 方法，跳过定位即可
+        pass
     dialog.exec()
 
 
@@ -502,7 +559,10 @@ class UpdateDialog(QDialog):
                'stopBtn', 'retryBtn', 'closeBtn', 'laterBtn', 'restartBtn')
 
     def __init__(self, parent=None):
-        super().__init__(_widget_parent(parent))
+        # 顶层独立窗口：不把桌宠浮层设为 parent，否则 move() 用相对坐标、
+        # 弹窗会盖在角色身上。桌宠仅作为定位锚点记录在 _pet_anchor。
+        super().__init__(None)
+        self._pet_anchor = parent if isinstance(parent, QWidget) else None
         self.setWindowTitle('大橘 · 更新')
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -691,6 +751,7 @@ class UpdateDialog(QDialog):
             ('ignoreBtn', '忽略', self._on_ignore, False),
             ('updateBtn', '立即更新', self.begin_download, True),
         ])
+        place_window_away_from_pet(self, getattr(self, '_pet_anchor', None))
         self.show()
         self.raise_()
         self.activateWindow()
@@ -879,6 +940,8 @@ def show_update_dialog(title, detail, version_key='', parent=None, payload=None)
     dialog = _ACTIVE_DIALOG
     if dialog is None:
         dialog = UpdateDialog(parent)
+        # 记录桌宠锚点用于定位：把弹窗放到屏幕角落，避免盖住角色。
+        dialog._pet_anchor = parent if isinstance(parent, QWidget) else None
         _ACTIVE_DIALOG = dialog
     dialog.show_prompt(title, detail, version_key, payload)
     return dialog

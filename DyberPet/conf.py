@@ -74,6 +74,9 @@ def bigju_mystery_cost(item_config):
 # 从领取瞬间起 2 小时内保留，到期自动从背包移除，之后恢复原有解锁条件。
 # ---------------------------------------------------------------------------
 NEWBIE_GIFT_SECONDS = 2 * 60 * 60
+# V0.09：新手礼包按「版本」限定，每个版本只提示一次、只领取一次；
+# 领取后写入 claimed_version，之后任何版本都不再赠送。
+NEWBIE_GIFT_VERSION = 'beta-v0.09'
 _NEWBIE_CATALOG_CACHE = None
 
 
@@ -153,6 +156,50 @@ def newbie_gift_claimed(pet_data=None):
     if gift.get('claimed') is True:
         return True
     return bool(gift.get('started_at'))
+
+
+def _gift_dict(pet_data):
+    """取礼包数据：优先读存档里的权威字典，避免内存属性过期。"""
+    if isinstance(pet_data, dict):
+        return pet_data
+    if pet_data is None:
+        return None
+    try:
+        all_data = getattr(pet_data, 'allData_params', None) or {}
+        current = getattr(pet_data, 'current_pet', None)
+        entry = all_data.get(current) if current else None
+        if isinstance(entry, dict) and isinstance(entry.get('newbie_gift'), dict):
+            return entry['newbie_gift']
+    except Exception:
+        pass
+    return getattr(pet_data, 'newbie_gift', None)
+
+
+def newbie_gift_claimed_version(pet_data=None):
+    """领取礼包时写入的版本标记；旧存档没有该字段返回空字符串。"""
+    gift = _gift_dict(pet_data)
+    if not isinstance(gift, dict):
+        return ''
+    return str(gift.get('claimed_version') or '')
+
+
+def newbie_gift_ever_claimed(pet_data=None):
+    """是否已被「新版逻辑」领取过（有 claimed_version 即算，之后永久不再赠送）。"""
+    return bool(newbie_gift_claimed_version(pet_data))
+
+
+def newbie_gift_version_claimed(pet_data=None):
+    """当前版本 NEWBIE_GIFT_VERSION 是否已领取过。"""
+    return newbie_gift_claimed_version(pet_data) == NEWBIE_GIFT_VERSION
+
+
+def newbie_gift_should_offer(pet_data=None):
+    """本次运行是否应弹出领取窗。
+
+    V0.09 规则：全新下载、或从旧版本（含旧逻辑已领过的存档）更新上来的用户，
+    首次运行各弹一次；一旦领取就写入 claimed_version，之后任何版本都不再赠送、不再弹。
+    """
+    return not newbie_gift_ever_claimed(pet_data)
 
 
 def bigju_gift_active(newbie_gift):
@@ -997,6 +1044,7 @@ class PetData:
                 'days': 1,
                 'last_opened': '%i-%i-%i' % (now.year, now.month, now.day),
                 'newbie_gift': {'claimed': False,
+                                'claimed_version': '',
                                 'started_at': None,
                                 'food': food,
                                 'timed': {name: 1 for name in timed}}}
@@ -1138,6 +1186,9 @@ class PetData:
         # 旧存档没有 claimed 字段但有 started_at：视为已领取，保持兼容。
         if 'claimed' not in gift:
             gift['claimed'] = bool(gift.get('started_at'))
+        # V0.09：新字段补默认值。旧存档（claimed=True 但无版本标记）保持空，
+        # 以便本次更新后还能领取一次 V0.09 礼包；领取时才写入版本标记。
+        gift.setdefault('claimed_version', '')
         if not isinstance(gift.get('food'), list) or not gift['food']:
             gift['food'] = food
         timed = gift.get('timed')
@@ -1194,7 +1245,9 @@ class PetData:
         gift = data_params.get('newbie_gift')
         if not isinstance(gift, dict):
             return False, '存档里没有礼包数据。'
-        if newbie_gift_claimed(gift):
+        # V0.09：有 claimed_version 标记才算真的领过；旧存档（仅有 claimed/started_at）
+        # 视为旧版本奖励，本次更新后允许再领一次，领取后写入版本标记永久不再赠送。
+        if newbie_gift_claimed_version(gift):
             return False, '新手大礼包已经领取过了。'
 
         food = list(gift.get('food') or [])
@@ -1223,6 +1276,7 @@ class PetData:
             next_index += 1
 
         gift['claimed'] = True
+        gift['claimed_version'] = NEWBIE_GIFT_VERSION
         gift['started_at'] = time.time()
         gift['food'] = food
         gift['timed'] = timed
