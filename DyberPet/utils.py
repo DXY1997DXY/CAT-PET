@@ -83,6 +83,10 @@ def text_wrap(text, width):
 
 
 def get_child_folder(parentFolder, relative=False):
+    # 目录可能在某些发布包里缺失（例如空目录 res/pet 不会被 ZIP 记录），
+    # 这里直接返回空列表，避免启动阶段抛出 FileNotFoundError。
+    if not os.path.isdir(parentFolder):
+        return []
     all_files_and_dirs = os.listdir(parentFolder)
     if relative:
         all_dirs = [os.path.basename(d) for d in all_files_and_dirs if os.path.isdir(os.path.join(parentFolder, d))]

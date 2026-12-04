@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>大橘桌面宠物 beta-v0.07 更新说明</title>
+<style>
+body{font-family:"Microsoft YaHei",sans-serif;max-width:900px;margin:32px auto;color:#222;line-height:1.8;padding:0 24px}
+h1{color:#e07b2a;border-bottom:3px solid #e07b2a;padding-bottom:10px}
+h2{color:#333;margin-top:32px;border-left:5px solid #e3e8ee;border-left:5px solid #e07b2a;padding-left:12px}
+.tag{display:inline-block;background:#fff0e0;color:#c25f10;padding:2px 10px;border-radius:12px;font-size:13px;margin-right:8px}
+ul{padding-left:24px}li{margin:8px 0}
+.fix{background:#f7f9fb;border:1px solid #e3e8ee;border-radius:8px;padding:12px 18px;margin:12px 0}
+code{background:#f2f4f6;padding:1px 6px;border-radius:4px;color:#b23}
+small{color:#888}
+</style>
+</head>
+<body>
+<h1>大橘桌面宠物 · beta-v0.07 更新说明</h1>
+<p>本版本在 V0.06 的基础上，完成「走到窗口上沿」的行为闭环，修复悬空与动画闪烁，并将更新提示改为右下角非阻塞卡片，新增增量自动更新。所有改动均为本地代码处理，未使用任何生图或云端图像编辑能力。</p>
+
+<h2>一、修复：角色现在真正落到窗口上沿</h2>
+<div class="fix">
+<p><span class="tag">根因 1</span><b>目标窗口误选</b>：枚举窗口时把透明浮层（如 <code>dsh-pet</code>、<code>Cua.AgentCursorOverlay</code>）当成主窗口，猫被放在半空。</p>
+<p><b>修复</b>：新增窗口屏幕内占比校验（至少 75% 在可见区域内），并显式排除上述浮层，只选真实应用窗口。</p>
+<p><span class="tag">根因 2</span><b>跨屏拉回</b>：行走区间跨越主副屏时被 <code>limit_in_screen</code> 拉回主屏，出现来回打摆。</p>
+<p><b>修复</b>：落点按目标窗口所在屏幕 clamp，趴窗沿行走跳过全局屏幕钳制。</p>
+<p><span class="tag">根因 3</span><b>贴顶窗口高度被截断</b>：提起高度被 clamp 到 <code>screen.top()+60</code>，脚底落不到窗口上沿。</p>
+<p><b>修复</b>：恢复严格贴顶判定，猫脚底与真实窗口上沿对齐。</p>
+</div>
+
+<h2>二、修复：动画切换过快 / 鼠标移动时闪烁</h2>
+<div class="fix">
+<ul>
+<li><code>mousedrag</code> 每帧重启交互 → 增加重复调用短路。</li>
+<li>chase 停止时重播动画 → 改为轻量状态切换。</li>
+<li><code>bigju_enter()</code> 加入 0.4 秒防抖，走路锁与状态切换串行。</li>
+</ul>
+<p>实测 26 秒 130 个采样点，行走段 X/Y 跳变为 0，仅保留正常的返回→重启重定位。</p>
+</div>
+
+<h2>三、更新提示：右下角非阻塞卡片</h2>
+<div class="fix">
+<p>版本不一致时不再弹模态框、不再往桌宠气泡重复塞通知，只弹出一张右下角轻量卡片，含「忽略」与「点击更新」两个按钮。</p>
+<ul>
+<li>点「忽略」：卡片立即消失，并在本次运行内抑制同一版本的自动重复提示；手动检查仍可再次弹出。</li>
+<li>点「点击更新」：仅联网下载增量包，不下载完整包、不上传任何本地改动。</li>
+</ul>
+</div>
+
+<h2>四、新增：增量自动更新</h2>
+<div class="fix">
+<ul>
+<li>GitHub Release 同时提供完整包 <code>*_full.zip</code> 与增量包 <code>*_update.zip</code>，更新器优先选增量包。</li>
+<li>下载后解压暂存，退出时由辅助脚本备份旧文件、覆盖程序文件并自动重启。</li>
+<li><code>Saves\</code>、<code>data\pet_data.json</code>、<code>data\settings.json</code> 等个人数据一律不覆盖。</li>
+</ul>
+</div>
+
+<h2>五、本次发布前修复：解压后启动崩溃</h2>
+<div class="fix">
+<p><span class="tag">根因</span>资源目录 <code>res\pet</code> 为空文件夹，ZIP 格式不记录空目录，导致下载的完整包解压后缺少该目录，启动时报 <code>FileNotFoundError: '/res/pet'。</code></p>
+<ul>
+<li>打包脚本显式写入空目录条目，保证 <code>res\pet</code> 随包分发。</li>
+<li><code>get_child_folder()</code> 增加目录缺失防御，即便目录缺失也不会再让启动中断。</li>
+<li>发布包新增必需目录自检，缺目录直接构建失败，避免再次漏发。</li>
+</ul>
+</div>
+
+<h2>验证结果</h2>
+<ul>
+<li>更新器逻辑回归 25/25、真实 GUI 鼠标点击 6/6、替换辅助脚本 4/4 全部通过。</li>
+<li>辅助脚本测试中发现并修复 PowerShell 复制目录多套一层 <code>data/data</code> 的问题。</li>
+<li>打包版实机启动确认：右下角提示卡正常、桌宠持续运行、无模态阻塞、无残留进程。</li>
+<li>修正后的完整包解压到全新目录后实机启动通过，不再出现 <code>/res/pet</code> 错误。</li>
+<li><code>data/version = beta-v0.07</code>，更新说明命名与版本号已同步。</li>
+</ul>
+<p><small>版本声明：本版本为「大橘」专属定制，仅限个人自用、不作商业用途；以数据留存形态、以代码延续记忆，寄寓宠物「赛博永生」之愿。<br>升级方式：关闭旧版本桌宠后，解压发布包覆盖到 <code>CAT-PET\</code> 目录并运行「大橘.exe」。原存档自动沿用。</small></p>
+</body>
+</html>
